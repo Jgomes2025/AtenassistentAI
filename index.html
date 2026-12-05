@@ -57,7 +57,7 @@ function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogn
   start(){return new Promise((res,rej)=>{try{rec=new SR();rec.lang="pt-BR";rec.interimResults=true;rec.continuous=true;
    rec.onstart=()=>{S_({state:"listening"});res();};
    rec.onresult=e=>{let interim="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)F_({text:r[0].transcript.trim()});else interim+=r[0].transcript;}if(interim)P_({text:interim});};
-   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){rej({code:"not_granted"});return;}const M={"no-speech":"Não ouvi nada. Clique em Falar e fale logo em seguida.","audio-capture":"Nenhum microfone encontrado. Verifique se o microfone está conectado e liberado no Windows.","network":"O reconhecimento de voz do navegador precisa de internet e não conseguiu se conectar. Tente no Chrome ou verifique a rede.","aborted":""};const m=M[e.error]!==undefined?M[e.error]:"Erro no microfone: "+e.error;if(m&&window.__notify)window.__notify(m);if(m&&window.__bubble)window.__bubble(m);};
+   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){rej({code:"not_granted"});return;}const M={"no-speech":"Não ouvi nada. Clique em Falar e fale logo em seguida.","audio-capture":"Nenhum microfone encontrado. Verifique se o microfone está conectado e liberado no Windows.","network":"O reconhecimento de voz do navegador precisa de internet e não conseguiu se conectar. Tente no Chrome ou verifique a rede.","aborted":""};const m=M[e.error]!==undefined?M[e.error]:"Erro no microfone: "+e.error;if(m&&window.__notify)window.__notify(e.error==="no-speech"?"Conversa pausada. Clique em Falar para continuar.":m);if(m&&e.error!=="no-speech"&&window.__bubble)window.__bubble(m);};
    rec.onend=()=>{S_({state:"idle",reason:"stopped"});if(stopRes){stopRes();stopRes=null;}};
    rec.start();}catch(e){rej({code:"error"});}});},
   stop(){return new Promise(r=>{if(!rec)return r();stopRes=r;try{rec.stop();}catch(e){r();}});}};}
@@ -264,6 +264,7 @@ window.addEventListener("load",()=>{if(!getKey())setTimeout(window.ATENA_SETUP,7
 .ask{display:flex;gap:8px;padding:8px;border-radius:18px}
 .ask input{flex:1;border:0;background:none;padding:0 10px;font-size:16px;min-height:44px}
 .ask input:focus{outline:none}
+#nameF[hidden]{display:none}
 .qc{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .chip{min-height:36px;padding:0 13px;border-radius:99px;border:1px solid var(--line);background:rgba(6,19,13,.55);font-size:13px;color:#e7e2d6}
 .chip:hover{border-color:var(--gold);color:var(--ink)}
@@ -287,6 +288,7 @@ window.addEventListener("load",()=>{if(!getKey())setTimeout(window.ATENA_SETUP,7
         <div class="txt">
           <div class="date" id="today"></div>
           <h3 id="hello">Bom dia.</h3>
+          <form id="nameF" class="ask card" style="margin:0 0 14px;max-width:520px" hidden><input id="nameI" placeholder="Como devo chamar você? Ex.: Professor Jefferson" aria-label="Seu nome"><button class="btn pri">Salvar</button></form>
           <p>Atena reúne conselho, planejamento e produção: avalia evidências, organiza projetos e entrega textos, planos e análises prontos para revisar.</p>
           <form class="ask card" id="askF"><input id="askI" placeholder="O que vamos realizar hoje?" aria-label="Pergunte a Atena"><button type="button" class="btn" id="homeMic">Falar</button><button class="btn pri">Perguntar</button></form>
           <div class="qc" id="homeChips"></div>
@@ -326,7 +328,23 @@ window.addEventListener("load",()=>{if(!getKey())setTimeout(window.ATENA_SETUP,7
   </section>
 
 <style>
-.chatv{display:flex;flex-direction:column;height:100%}
+.chatv{display:grid;grid-template-columns:minmax(0,1fr);height:100%;min-height:0}
+.convcol{display:flex;flex-direction:column;height:100%;min-height:0}
+.stagecol{display:none}
+.chatv.withstage{grid-template-columns:minmax(260px,42%) minmax(0,1fr)}
+.chatv.withstage .stagecol{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px 8px 12px clamp(12px,2vw,28px);min-height:0}
+#slotStage{width:100%;display:grid;justify-items:center}
+#slotStage #athena{width:100%}
+#slotStage .portal{height:auto;width:min(100%,calc(66vh * .75),500px)}
+.portal{transition:transform .5s ease,box-shadow .5s ease}
+.app.active .portal{transform:scale(1.035);box-shadow:0 0 0 3px rgba(224,173,76,.95),0 30px 80px rgba(0,0,0,.6),0 0 110px rgba(243,207,122,.55)}
+.app.active.listening-state .portal{box-shadow:0 0 0 3px rgba(239,138,108,.95),0 30px 80px rgba(0,0,0,.6),0 0 110px rgba(239,138,108,.45)}
+.scene img{transition:filter .7s ease}
+body.atena-active .scene img{filter:brightness(.45) saturate(.8)}
+#slotChat .portal,#slotChat .rig,.presence .slot{transition:all .45s ease}
+.app.active .presence .slot{width:150px}
+.app.active #slotChat .portal{width:150px;height:150px;transform:none}
+.app.active #slotChat .rig{width:430px;left:-141px;top:-117px}
 .log{flex:1;overflow:auto;padding:12px clamp(14px,3vw,40px) 20px}
 .logi{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
 .msg{display:flex;gap:12px;align-items:flex-start}
@@ -377,7 +395,9 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
 @media(max-width:600px){.help li{grid-template-columns:1fr}.presence .slot{width:84px}.presence .slot .portrait{max-width:84px}}
 </style>
   <section class="view" id="vChat" hidden>
-    <div class="chatv">
+    <div class="chatv" id="chatv">
+      <div class="stagecol"><div class="slot" id="slotStage"></div><button class="btn pri" id="talkBtn2">Falar com Atena</button></div>
+      <div class="convcol">
       <div class="presence" id="presence" hidden>
         <div class="slot" id="slotChat"></div>
         <div class="pt"><b>Atena</b><span id="presTxt">Pronta para ajudar · fale, digite ou envie uma foto</span></div>
@@ -397,6 +417,7 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
         </form>
         <div class="disc">Atena pode errar. Confira referências, números e decisões importantes.</div>
       </div></div>
+      </div>
     </div>
   </section>
 </div>
@@ -568,7 +589,7 @@ const SV=[
 ].map(([id,area,title,desc,tags,fields,build,doc])=>({id,area,title,desc,tags,fields,build,doc:!!doc}));
 const FEAT=["briefing","critica","revisores","aula","ata","projeto"];
 
-const S={credits:"",mode:"pesquisa",user:"",voice:"airy",rate:.95,speak:true,speakAll:true,speakFull:false,engine:"browser",bvoice:"",tasks:[],deadlines:[],notes:[],memory:[]};
+const S={credits:"",mode:"pesquisa",user:"",voice:"airy",rate:.95,pitch:1.05,speak:true,speakAll:true,speakFull:false,engine:"browser",bvoice:"",tasks:[],deadlines:[],notes:[],memory:[]};
 const T={};const imgs=[];let canImg=false;let cur=null;let col=null,sample=null,tts=null,dict=null,mcp=null,downloads=null,busy=false,abort=null,view="home",svcFilter="Todos";const docs=[];
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -587,7 +608,7 @@ let talk=false,mo=0,mt=0,mnext=0,mraf=null;
 function mouth(t){const rig=document.querySelector("#athena .rig");if(talk){if(t>mnext){mt=Math.random()<.2?0:.3+Math.random()*.7;mnext=t+70+Math.random()*130;}}else mt=0;
   mo+=(mt-mo)*.38;rig.style.setProperty("--o",mo.toFixed(3));if(talk||mo>.01)mraf=requestAnimationFrame(mouth);else{rig.style.setProperty("--o","0");mraf=null;}}
 function renderCredits(){$("credits").textContent=S.credits?"Imagens: "+S.credits:"";}
-function setState(s){const a=$("athena");a.classList.remove("thinking","listening","speaking");if(s!=="idle")a.classList.add(s);
+function setState(s){const a=$("athena");app.classList.toggle("active",s!=="idle");document.body.classList.toggle("atena-active",s!=="idle");app.classList.toggle("listening-state",s==="listening");a.classList.remove("thinking","listening","speaking");if(s!=="idle")a.classList.add(s);
   talk=s==="speaking"&&!matchMedia("(prefers-reduced-motion: reduce)").matches;if(talk&&!mraf)mraf=requestAnimationFrame(mouth);
   const st={idle:"Pronta para ajudar",thinking:"Refletindo…",listening:"Ouvindo você…",speaking:"Falando…"}[s];$("statusTxt").textContent=st;
   $("presTxt").textContent=s==="idle"?st+" · fale, digite ou envie uma foto":st;}
@@ -596,7 +617,7 @@ function setState(s){const a=$("athena");a.classList.remove("thinking","listenin
 const Q={};
 async function put(id,data){if(!col)return;const q=Q[id]||(Q[id]={busy:false,next:null});q.next=data;if(q.busy)return;q.busy=true;
   while(q.next){const d=q.next;q.next=null;try{await col.doc(id).set(d);$("saveNote").textContent="Salvo neste computador.";}catch(e){$("saveNote").textContent=e&&e.code==="quota_exceeded"?"Espaço cheio: apague conversas antigas.":"Não foi possível salvar agora.";}}q.busy=false;}
-const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50)});
+const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,continuous:S.continuous,pitch:S.pitch,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50)});
 const saveThread=t=>put("t-"+t.id,{id:t.id,title:t.title,created:t.created,updated:t.updated,msgs:t.msgs.slice(-40).map(m=>({role:m.role,content:clip(m.content,7000),trace:m.trace||[]}))});
 async function delThread(id){delete T[id];if(col)try{await col.doc("t-"+id).delete();}catch(e){}if(cur===id)cur=null;renderThreads();if(view==="chat")renderChat();}
 
@@ -632,26 +653,29 @@ document.querySelectorAll(".cards h3 a").forEach(a=>a.addEventListener("click",(
 /* ---------- layout & views ---------- */
 const app=$("app");
 function openPanel(force){if(innerWidth>1180){if(view==="home"){go("chat");}app.classList.remove("nopanel");}else app.classList.toggle("panelopen",force===true?true:!app.classList.contains("panelopen"));placeAthena();}
-$("panelBtn").addEventListener("click",()=>{if(innerWidth>1180){app.classList.toggle("nopanel");placeAthena();}else openPanel();});
+$("panelBtn").addEventListener("click",()=>{if(innerWidth>1180){app.classList.toggle("nopanel");app.dataset.panel=app.classList.contains("nopanel")?"0":"1";placeAthena();}else openPanel();});
 $("burger").addEventListener("click",()=>app.classList.toggle("sideopen"));
 $("scrim").addEventListener("click",()=>app.classList.remove("sideopen","panelopen"));
 function placeAthena(){const a=$("athena");const panelVis=innerWidth>1180?!app.classList.contains("nopanel"):app.classList.contains("panelopen");
-  const target=view==="home"?$("slotHome"):panelVis?$("slotPanel"):$("slotChat");
+  const stage=innerWidth>=900;$("chatv").classList.toggle("withstage",stage);
+  const target=view==="home"?$("slotHome"):(view==="chat"&&stage)?$("slotStage"):panelVis?$("slotPanel"):$("slotChat");
+  $("slotPanel").parentNode.style.display=target===$("slotPanel")?"":"none";
   $("presence").hidden=!(view==="chat"&&target===$("slotChat"));if(a.parentNode!==target)target.appendChild(a);}
 function go(v){view=v;["home","services","chat"].forEach(k=>$("v"+k[0].toUpperCase()+k.slice(1)).hidden=k!==v);
   document.querySelectorAll(".nav button[data-v]").forEach(b=>b.setAttribute("aria-current",b.dataset.v===v));
   $("vTitle").textContent=v==="home"?"Início":v==="services"?"Serviços":(cur&&T[cur]?T[cur].title:"Nova conversa");
-  if(v==="home")app.classList.add("nopanel");else if(innerWidth>1180&&!app.dataset.hidepanel)app.classList.remove("nopanel");
+  if(v==="home"||(v==="chat"&&app.dataset.panel!=="1"))app.classList.add("nopanel");else if(innerWidth>1180)app.classList.remove("nopanel");
   app.classList.remove("sideopen");placeAthena();if(v==="chat"){renderChat();setTimeout(()=>$("inp").focus(),50);}}
 document.querySelectorAll("[data-v]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.v)));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
 
 /* ---------- home ---------- */
-function renderHome(){const d=new Date(),h=d.getHours();$("hello").textContent=(h<12?"Bom dia":h<18?"Boa tarde":"Boa noite")+(S.user?", "+S.user:"")+".";
+function renderHome(){$("nameF").hidden=!!S.user;const d=new Date(),h=d.getHours();$("hello").textContent=(h<12?"Bom dia":h<18?"Boa tarde":"Boa noite")+(S.user?", "+S.user:"")+".";
   $("today").textContent=d.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   $("homeChips").innerHTML=["Briefing do dia","Organize minha semana","Ideias para meu próximo artigo","Prepare a próxima reunião"].map(c=>`<button class="chip">${esc(c)}</button>`).join("");
   $("featured").innerHTML=FEAT.map(id=>card(SV.find(s=>s.id===id))).join("");}
 $("homeChips").addEventListener("click",e=>{if(!e.target.matches(".chip"))return;if(e.target.textContent==="Briefing do dia")return useSvc("briefing");newThread(e.target.textContent);send(e.target.textContent);});
+$("nameF").addEventListener("submit",e=>{e.preventDefault();const v=$("nameI").value.trim();if(!v)return;S.user=v.slice(0,40);saveState();renderHome();if(view==="chat")renderChat();notify("Prazer, "+S.user+"!");});
 $("askF").addEventListener("submit",e=>{e.preventDefault();const v=$("askI").value.trim();if(!v)return;$("askI").value="";newThread(v);send(v);});
 
 /* ---------- services ---------- */
@@ -694,6 +718,8 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   <label>Voz do navegador<span style="display:flex;gap:8px"><select class="field" id="sB">${rankVoices(ptVoices()).map(v=>`<option value="${esc(v.name)}" ${(pickVoice()||{}).name===v.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")||"<option value=''>Nenhuma voz em português encontrada</option>"}</select><button type="button" class="btn" id="tryB">Ouvir</button></span></label>
   <div style="display:grid;gap:8px"><span class="mut" style="font-size:14px">Vozes do Claude: ouça cada uma e escolha</span>
   ${VO.map(([v,l])=>`<label style="display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="radio" name="vv" value="${v}" ${S.voice===v?"checked":""} style="width:18px;height:18px;accent-color:var(--gold)">${l}<button type="button" class="btn" data-try="${v}" style="margin-left:auto;min-height:34px">Ouvir</button></label>`).join("")}</div>
+  <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sCt" ${S.continuous!==false?"checked":""} style="width:18px;height:18px">Conversa contínua: depois de responder por voz, Atena volta a ouvir sozinha</label>
+  <label>Tom da voz<select class="field" id="sP">${[[.9,"Mais grave e aveludado"],[1,"Natural"],[1.05,"Suave (padrão)"],[1.15,"Mais leve e doce"]].map(([v,l])=>`<option value="${v}" ${(S.pitch||1.05)===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>Ritmo da fala<select class="field" id="sR">${[[.88,"Lento e suave"],[.95,"Calmo"],[1,"Normal"],[1.12,"Rápido"]].map(([v,l])=>`<option value="${v}" ${S.rate===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sA" ${S.speakAll?"checked":""} style="width:18px;height:18px">Responder em voz também quando eu digitar (desmarque para ela falar só quando você falar)</label>
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sF" ${S.speakFull?"checked":""} style="width:18px;height:18px">Ler a resposta inteira (por padrão, lê só o primeiro parágrafo)</label>
@@ -702,9 +728,9 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   <p class="mut" style="margin:0;font-size:13px">As vozes disponíveis são as do Claude; não há sotaque grego. Seus dados ficam salvos só neste computador e navegador. Documentos anexados não são salvos.</p>
   <div class="row"><button class="btn pri" id="dx">Salvar</button></div>`);
   $("capInfo").innerHTML=capLine();
-  $("tryB").addEventListener("click",()=>{const o=S.bvoice,r=S.rate;S.bvoice=$("sB").value;S.rate=+$("sR").value||1;speakBrowser("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?").then(()=>{});S.bvoice=o;S.rate=r;});
+  $("tryB").addEventListener("click",()=>{const o=S.bvoice,r=S.rate,pp=S.pitch;S.bvoice=$("sB").value;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;speakBrowser("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?").then(()=>{});S.bvoice=o;S.rate=r;S.pitch=pp;});
   $("dlg").querySelectorAll("[data-try]").forEach(b=>b.addEventListener("click",()=>{if(!tts){notify("Voz do Claude indisponível nesta tela");return;}const v=b.dataset.try;tts.speak("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?",Object.assign({language:"pt-BR",rate:+$("sR").value||1},v?{voice:v}:{})).catch(e=>notify("Voz do Claude não tocou"+(e&&e.code?" ("+e.code+")":"")));}));
-  $("dx").onclick=()=>{S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.speakAll=$("sA").checked;S.speakFull=$("sF").checked;stopSpeech();saveState();renderHome();closeDlg();};});
+  $("dx").onclick=()=>{S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;S.continuous=$("sCt").checked;S.speakAll=$("sA").checked;S.speakFull=$("sF").checked;stopSpeech();saveState();renderHome();closeDlg();};});
 $("mode").addEventListener("change",e=>{S.mode=e.target.value;saveState();});
 function voiceLabel(){$("voiceBtn").setAttribute("aria-pressed",S.speak);$("voiceBtn").textContent=S.speak?"Voz ligada":"Voz desligada";}
 $("voiceBtn").addEventListener("click",()=>{S.speak=!S.speak;voiceLabel();if(!S.speak)stopSpeech();else notify("Voz ligada: Atena vai responder falando");saveState();});
@@ -769,6 +795,7 @@ function renderChat(){$("logi").innerHTML="";const t=cur&&T[cur];$("vTitle").tex
 function context(q){const docTxt=docs.filter(d=>d.text).map(d=>`### Documento anexado: ${d.name}\n${d.text}`).join("\n\n");
 return `Você é Atena, assistente pessoal de um professor universitário, pesquisador e coordenador acadêmico em Engenharia de Produção${S.user?` (chame-o de "${S.user}")`:""}. Princípios: discernimento (avaliar evidências e argumentos), estratégia (planejar etapas e apoiar decisões), capacidade prática (entregar textos, planos e análises utilizáveis) e prudência (declarar incertezas e limites, nunca aparentar onisciência).
 ${FOCUS[S.mode]}
+Se o usuário disser o próprio nome ou como quer ser chamado, use a ferramenta definir_nome.
 Interface: você está dentro da página ATENA, que tem voz. Quando o usuário fala no microfone, a fala chega a você transcrita; suas respostas são lidas em voz alta automaticamente pela página, com animação do seu rosto. Nunca diga que não pode falar ou ouvir, nem sugira leitores de tela ou ditado do sistema; se perguntarem sobre voz, diga que é só clicar em "Falar com Atena" (ou Alt+V) e que você responde falando.
 Estilo: português do Brasil, cordial e direta. Responda SOMENTE ao que foi pedido. Comece com um parágrafo curto que já responde; detalhe depois só se necessário. Por padrão, no máximo 150 palavras, salvo pedido de texto longo ou de serviço. Não ofereça ajuda extra, não sugira próximos passos, não termine com perguntas, não comente pendências, prazos, memória, e-mails ou serviços, a menos que o usuário peça. Se a pergunta for ambígua (por exemplo, uma sigla como FRP), declare em uma linha a interpretação adotada ou faça uma única pergunta curta.
 Pesquisa bibliográfica: só cite artigos que vieram nesta conversa das ferramentas de busca acadêmica ou de documentos anexados, com título, autores, ano, periódico e DOI/link exatamente como recebidos. Se não houver ferramenta de internet, NÃO liste artigos de memória: diga em uma frase que nesta tela você não consegue consultar bases científicas e entregue strings de busca booleanas para Scopus, Web of Science e Google Scholar, com sinônimos e critérios de seleção.
@@ -786,6 +813,7 @@ async function tools(trace){const T0=[
  ["concluir_pendencia","Marca uma pendência como concluída pelo id.",{id:{type:"string"}},["id"],i=>{const x=S.tasks.find(t=>t.id===i.id);if(!x)throw new Error("id não encontrado");x.done=true;renderBoards();saveState();trace("Concluiu pendência: "+x.text);return{ok:true};}],
  ["adicionar_prazo","Registra um prazo; data AAAA-MM-DD.",{texto:{type:"string"},data:{type:"string"}},["texto","data"],i=>{const d=addDeadline(i.texto,i.data);trace("Registrou prazo: "+d.text+" ("+br(d.date)+")");return{ok:true,id:d.id};}],
  ["salvar_nota","Salva uma nota no painel.",{titulo:{type:"string"},texto:{type:"string"}},["texto"],i=>{const n=addNote(i.titulo,i.texto);trace("Salvou nota: "+n.title);return{ok:true,id:n.id};}],
+ ["definir_nome","Define como o usuário quer ser chamado (use quando ele disser o próprio nome ou pedir para ser chamado de algo).",{nome:{type:"string"}},["nome"],i=>{S.user=String(i.nome).trim().slice(0,40);saveState();renderHome();trace("Passou a chamar você de: "+S.user);return{ok:true};}],
  ["lembrar","Memoriza um fato duradouro sobre o usuário, só quando ele pedir.",{fato:{type:"string"}},["fato"],i=>{S.memory.push({id:uid(),text:String(i.fato).slice(0,300)});saveState();trace("Memorizou: "+i.fato);return{ok:true};}]];
  if(mcp){T0.push(
  ["buscar_emails","Busca conversas no Gmail com sintaxe do Gmail (ex.: 'is:unread newer_than:3d'). Retorna prévias.",{consulta:{type:"string"}},["consulta"],async i=>{trace("Consultou o Gmail: "+i.consulta);const g=await mcp.server("Gmail");const p=await g.search_threads({query:String(i.consulta),pageSize:10,view:"THREAD_VIEW_SUMMARY"});return{resultado:clip(JSON.stringify(p),9000)};}],
@@ -829,7 +857,7 @@ function vScore(v){const n=v.name;let sc=0;if(/pt-BR/i.test(v.lang))sc+=10;if(/n
 function rankVoices(vs){return [...vs].sort((a,b)=>vScore(b)-vScore(a));}
 if(synth)try{synth.onvoiceschanged=()=>{};synth.getVoices();}catch(e){}
 function speakBrowser(text){return new Promise(res=>{if(!synth){notify("Este navegador não tem voz disponível");return res(false);}
-  try{synth.cancel();const u=new SpeechSynthesisUtterance(plain(text).slice(0,3000));const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}else u.lang="pt-BR";u.rate=S.rate;u.pitch=1.05;
+  try{synth.cancel();const u=new SpeechSynthesisUtterance(plain(text).slice(0,3000));const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}else u.lang="pt-BR";u.rate=S.rate;u.pitch=S.pitch||1.05;
     u.onstart=()=>setState("speaking");u.onboundary=()=>{mt=.6+Math.random()*.4;mnext=performance.now()+110;};
     u.onend=()=>{if(!busy)setState("idle");res(true);};u.onerror=e=>{if(!busy)setState("idle");if(e&&e.error!=="interrupted"&&e.error!=="canceled")notify("Voz do navegador falhou ("+(e.error||"erro")+")");res(false);};
     synth.speak(u);}catch(e){notify("Voz do navegador indisponível");res(false);}});}
@@ -855,7 +883,7 @@ async function send(text,byVoice){text=text.trim();if(!text&&imgs.length)text="A
   const opts={cache:false,signal:abort.signal,tools:await tools(trace),modelTier:"complex",onText:({text})=>{body.innerHTML=md(text);scroll();}};if(pics.length)opts.images=pics;
   try{const r=await sample(buildMessages(t),opts);
     const ans=(r.text||"").trim()||"(sem resposta)";body.innerHTML=md(ans);addActs(el,ans);t.msgs.push({role:"assistant",content:ans,trace:tr});t.updated=Date.now();saveThread(t);renderThreads();
-    setBusy(false);if(S.speak&&(byVoice||S.speakAll))await speak(S.speakFull?ans:lead(ans));
+    setBusy(false);if(S.speak&&(byVoice||S.speakAll))await speak(S.speakFull?ans:lead(ans));if(byVoice&&S.continuous!==false&&window.__autoListen)window.__autoListen();
   }catch(e){const c=e&&e.code,part=e&&e.text;el.classList.add("err");
     body.textContent=c==="no_key"?"Conecte a Atena: clique em Chave e modelo, no menu, e cole sua chave de API.":c==="bad_key"?"Chave de API inválida ou revogada. Abra Chave e modelo e cole a chave de novo.":c==="no_credit"?"Sem crédito de API disponível agora. Confira no Claude Console se o crédito do Max foi vinculado à organização da chave.":c==="network"?"Não consegui conectar à API do Claude ("+(e.message||"rede")+"). Verifique a internet, ou se um antivírus ou firewall bloqueia api.anthropic.com.":(c==="api_error"||c==="unknown")?"Erro: "+(e.message||"tente de novo"):c==="not_granted"?"Permissão para conversar com o Claude não concedida.":c==="rate_limited"?"Limite momentâneo atingido. Tente novamente em instantes.":part?part+"\n\n(resposta interrompida)":"Resposta interrompida ou indisponível. Tente de novo.";
     if(part){t.msgs.push({role:"assistant",content:part,trace:tr});}else t.msgs.pop();saveThread(t);setBusy(false);}
@@ -872,8 +900,8 @@ let silT=null;function armSilence(){clearTimeout(silT);silT=setTimeout(()=>{if(l
 function micToggle(){if(!dict){botBubble("O microfone funciona no Chrome e na janela principal do app Claude para desktop. Aqui, digite sua mensagem.",[],false,true);return;}
   if(listening){dict.stop().catch(()=>{});return;}
   stopSpeech();base=$("inp").value?$("inp").value+" ":"";dictated=false;dict.start().catch(e=>{if(e&&e.code==="not_granted"){$("mic").hidden=true;botBubble(location.protocol==="file:"?"O navegador bloqueia o microfone em arquivos abertos direto do computador. Para conversar por voz, abra a ATENA pelo endereço https (GitHub Pages) e permita o microfone quando o navegador pedir.":"Microfone bloqueado. Clique no cadeado ao lado do endereço, permita o microfone e recarregue a página. No Windows, confira também Configurações › Privacidade › Microfone.",[],false,true);}});}
-$("mic").addEventListener("click",micToggle);
-$("talkBtn").addEventListener("click",micToggle);
+$("mic").addEventListener("click",micToggle);window.__autoListen=()=>setTimeout(()=>{if(!busy&&!listening&&dict){base=$("inp").value?$("inp").value+" ":"";dictated=false;dict.start().catch(()=>{});notify("Pode falar: estou ouvindo. Fique em silêncio para pausar a conversa.");}},450);
+$("talkBtn").addEventListener("click",micToggle);$("talkBtn2").addEventListener("click",micToggle);
 $("testV").addEventListener("click",()=>{S.speak=true;voiceLabel();speak("Olá! Eu sou Atena. Se você está me ouvindo, a voz está funcionando.");});
 $("homeMic").addEventListener("click",()=>{go("chat");micToggle();});
 document.addEventListener("keydown",e=>{const tg=document.activeElement&&document.activeElement.tagName;const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(tg);
@@ -916,7 +944,7 @@ addEventListener("resize",placeAthena);
   try{const snap=await cl.get();clearTimeout(timer);
     snap.docs.forEach(doc=>{const v=doc.data()||{};
       if(doc.id==="state"){if(FOCUS[v.mode])S.mode=v.mode;if(typeof v.user==="string")S.user=v.user;if(typeof v.voice==="string")S.voice=v.voice;
-        if(typeof v.rate==="number")S.rate=v.rate;if(v.cfg===3&&typeof v.speak==="boolean")S.speak=v.speak;if(v.cfg===3&&typeof v.engine==="string")S.engine=v.engine;if(typeof v.bvoice==="string")S.bvoice=v.bvoice;if(typeof v.credits==="string")S.credits=v.credits;renderCredits();if(v.cfg>=2&&typeof v.speakAll==="boolean")S.speakAll=v.speakAll;if(typeof v.speakFull==="boolean")S.speakFull=v.speakFull;
+        if(typeof v.rate==="number")S.rate=v.rate;if(v.cfg===3&&typeof v.speak==="boolean")S.speak=v.speak;if(v.cfg===3&&typeof v.engine==="string")S.engine=v.engine;if(typeof v.bvoice==="string")S.bvoice=v.bvoice;if(typeof v.credits==="string")S.credits=v.credits;if(typeof v.pitch==="number")S.pitch=v.pitch;if(typeof v.continuous==="boolean")S.continuous=v.continuous;renderCredits();if(v.cfg>=2&&typeof v.speakAll==="boolean")S.speakAll=v.speakAll;if(typeof v.speakFull==="boolean")S.speakFull=v.speakFull;
         ["tasks","deadlines","notes","memory"].forEach(k=>{if(Array.isArray(v[k]))S[k]=v[k].filter(x=>x&&typeof x.text==="string");});}
       else if(doc.id.startsWith("t-")&&Array.isArray(v.msgs)&&typeof v.id==="string"){T[v.id]={id:v.id,title:String(v.title||"Conversa"),created:+v.created||0,updated:+v.updated||0,msgs:v.msgs.filter(m=>m&&(m.role==="user"||m.role==="assistant")&&typeof m.content==="string")};}});
     if(!snap.docs.length)setTimeout(()=>{if($("ovl").hidden)$("helpBtn").click();},600);
