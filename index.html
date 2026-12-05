@@ -34,8 +34,10 @@ textarea.field{resize:vertical;min-height:110px}
 <script>/* ATENA independente: substitui os recursos do Claude por API + navegador */
 (()=>{
 const KEY="atena_api_key",MODEL="atena_model";
-const getKey=()=>{try{return localStorage.getItem(KEY)||"";}catch(e){return"";}};
-const getModel=()=>{try{return localStorage.getItem(MODEL)||"claude-sonnet-5-5";}catch(e){return"claude-sonnet-5-5";}};
+let MEMKEY="",MEMMODEL="";
+const getKey=()=>{try{return localStorage.getItem(KEY)||MEMKEY;}catch(e){return MEMKEY;}};
+const canStore=()=>{try{localStorage.setItem("atena_t","1");const ok=localStorage.getItem("atena_t")==="1";localStorage.removeItem("atena_t");return ok;}catch(e){return false;}};
+const getModel=()=>{try{return localStorage.getItem(MODEL)||MEMMODEL||"claude-sonnet-5-5";}catch(e){return MEMMODEL||"claude-sonnet-5-5";}};
 /* ---- armazenamento local ---- */
 const P="atena_db:";
 const st={get(k){try{return JSON.parse(localStorage.getItem(P+k)||"null");}catch(e){return null;}},
@@ -129,7 +131,7 @@ window.ATENA_SETUP=()=>{if(document.getElementById("keyOvl"))return;const o=docu
  $k("kDiagB").onclick=async()=>{const out=$k("kDiag");out.style.display="block";const L=[];const show=()=>{out.textContent=L.join("\n");};
   L.push("Endereço: "+location.protocol+"//"+location.host+(location.protocol==="https:"?" (seguro: ok)":" (atenção: o microfone exige https)"));
   L.push("Navegador: "+navigator.userAgent.replace(/^.*\) /,""));
-  const k=getKey();L.push("Chave salva: "+(k?"sim (termina em …"+k.slice(-4)+")":"NÃO"));L.push("Modelo: "+getModel());show();
+  const inp=($k("kIn").value||"").replace(/\s+/g,"");const k=getKey()||inp;L.push("Armazenamento do navegador: "+(canStore()?"ok":"BLOQUEADO"));L.push("Chave salva: "+(getKey()?"sim (termina em …"+getKey().slice(-4)+")":"NÃO")+(inp&&!getKey()?" · testando a chave do campo (…"+inp.slice(-4)+")":""));L.push("Modelo: "+getModel());show();
   if(k){L.push("Teste da API: testando…");show();
    try{const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":k,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:getModel(),max_tokens:5,messages:[{role:"user",content:"ok"}]})});
     let t="";if(!r.ok){try{t=(await r.json()).error.message;}catch(e){}}L[L.length-1]="Teste da API: "+(r.ok?"OK":"ERRO "+r.status+" "+t);}
@@ -138,12 +140,21 @@ window.ATENA_SETUP=()=>{if(document.getElementById("keyOvl"))return;const o=docu
   try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop());L.push("Microfone: permitido");}catch(e){L.push("Microfone: "+(e&&e.name==="NotAllowedError"?"BLOQUEADO (libere no cadeado ao lado do endereço)":e&&e.name==="NotFoundError"?"nenhum microfone encontrado":"erro "+(e&&e.name)));}show();
   const vs=(window.speechSynthesis&&speechSynthesis.getVoices().filter(v=>/^pt/i.test(v.lang)))||[];L.push("Vozes em português: "+(vs.length?vs.map(v=>v.name).join(", "):"nenhuma"));show();
   L.push("\nCopie este texto e envie para o Claude se precisar de ajuda.");show();};$k("kDel").onclick=()=>{try{localStorage.removeItem(KEY);}catch(e){}$k("kMsg").textContent="Chave apagada deste computador.";};
- $k("kOk").onclick=async()=>{const k=$k("kIn").value.trim()||getKey(),m=$k("kMd").value;if(!/^sk-ant-/.test(k)){$k("kMsg").textContent="A chave deve começar com sk-ant-.";return;}
-  $k("kMsg").textContent="Testando…";
-  try{const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":k,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:m,max_tokens:5,messages:[{role:"user",content:"Diga ok"}]})});
-   if(r.ok){try{localStorage.setItem(KEY,k);localStorage.setItem(MODEL,m);}catch(e){}$k("kMsg").style.color="#79c39a";$k("kMsg").textContent="Conectada! A Atena já pode pesquisar na internet.";setTimeout(()=>o.remove(),1200);}
-   else{let t="";try{t=(await r.json()).error.message;}catch(e){}$k("kMsg").style.color="#ef8a6c";$k("kMsg").textContent=(r.status===401?"Chave inválida.":/credit|balance/i.test(t)?"A chave funciona, mas não há crédito disponível na organização do Console. Confira se o crédito do Max foi vinculado.":"Erro "+r.status+": "+t);}}
-  catch(e){$k("kMsg").style.color="#ef8a6c";$k("kMsg").textContent="Não consegui falar com a API. Verifique a internet.";}};};
+ $k("kOk").onclick=async()=>{const btn=$k("kOk"),msg=$k("kMsg");const say=(t,c)=>{msg.style.color=c||"#e0ad4c";msg.textContent=t;};
+  const k=($k("kIn").value||"").replace(/\s+/g,"")||getKey(),m=$k("kMd").value;
+  if(!k){say("Cole a chave no campo acima antes de clicar.","#ef8a6c");return;}
+  if(!/^sk-ant-/.test(k)){say("A chave deve começar com sk-ant- (a que você colou começa com \""+k.slice(0,7)+"\").","#ef8a6c");return;}
+  btn.disabled=true;btn.style.opacity=".6";say("Testando a chave com a API do Claude… (até 25 segundos)");
+  const ac=new AbortController();const to=setTimeout(()=>ac.abort(),25000);
+  try{const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:ac.signal,headers:{"content-type":"application/json","x-api-key":k,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:m,max_tokens:5,messages:[{role:"user",content:"Diga ok"}]})});
+   if(r.ok){MEMKEY=k;MEMMODEL=m;let saved=false;try{localStorage.setItem(KEY,k);localStorage.setItem(MODEL,m);saved=localStorage.getItem(KEY)===k;}catch(e){}
+    if(saved){say("Conectada! A Atena já pode pesquisar na internet.","#79c39a");setTimeout(()=>o.remove(),1500);}
+    else say("A chave funciona, mas o Chrome não deixou a página guardá-la (dados de sites bloqueados). Ela vale só até fechar a aba. Para guardar: Configurações do Chrome › Privacidade › Cookies e dados de sites › permitir para github.io.","#e0ad4c");}
+   else{let t="";try{t=(await r.json()).error.message;}catch(e){}
+    say(r.status===401?"Chave inválida (erro 401). Crie uma nova no Console e cole de novo.":r.status===403?"Chave sem permissão (erro 403): "+t:/credit|balance|billing/i.test(t)?"A chave funciona, mas a organização do Console está sem crédito. Confira se o crédito do Max foi vinculado a ESTA organização. ("+t+")":r.status===404?"Modelo não encontrado (404). Escolha outro modelo e tente de novo. ("+t+")":"Erro "+r.status+": "+t,"#ef8a6c");}}
+  catch(e){say(e&&e.name==="AbortError"?"A API não respondeu em 25 segundos. Verifique a internet ou se algum bloqueador, antivírus ou rede da instituição bloqueia api.anthropic.com.":"Não consegui conectar à API ("+(e&&e.message)+"). Verifique se alguma extensão (bloqueador de anúncios) ou antivírus bloqueia api.anthropic.com.","#ef8a6c");}
+  finally{clearTimeout(to);btn.disabled=false;btn.style.opacity="1";}};
+ };
 window.addEventListener("load",()=>{if(!getKey())setTimeout(window.ATENA_SETUP,700);});
 })();
 </script>
