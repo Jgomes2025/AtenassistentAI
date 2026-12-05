@@ -55,7 +55,7 @@ function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogn
   start(){return new Promise((res,rej)=>{try{rec=new SR();rec.lang="pt-BR";rec.interimResults=true;rec.continuous=true;
    rec.onstart=()=>{S_({state:"listening"});res();};
    rec.onresult=e=>{let interim="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)F_({text:r[0].transcript.trim()});else interim+=r[0].transcript;}if(interim)P_({text:interim});};
-   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed")rej({code:"not_granted"});};
+   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){rej({code:"not_granted"});return;}const M={"no-speech":"Não ouvi nada. Clique em Falar e fale logo em seguida.","audio-capture":"Nenhum microfone encontrado. Verifique se o microfone está conectado e liberado no Windows.","network":"O reconhecimento de voz do navegador precisa de internet e não conseguiu se conectar. Tente no Chrome ou verifique a rede.","aborted":""};const m=M[e.error]!==undefined?M[e.error]:"Erro no microfone: "+e.error;if(m&&window.__notify)window.__notify(m);if(m&&window.__bubble)window.__bubble(m);};
    rec.onend=()=>{S_({state:"idle",reason:"stopped"});if(stopRes){stopRes();stopRes=null;}};
    rec.start();}catch(e){rej({code:"error"});}});},
   stop(){return new Promise(r=>{if(!rec)return r();stopRes=r;try{rec.stop();}catch(e){r();}});}};}
@@ -123,9 +123,21 @@ window.ATENA_SETUP=()=>{if(document.getElementById("keyOvl"))return;const o=docu
  +'<input id="kIn" type="password" placeholder="sk-ant-..." autocomplete="off" style="min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:rgba(0,0,0,.3);color:#f4efe6;font-size:16px">'
  +'<label style="display:grid;gap:6px;font-size:14px;color:#c9d2c8">Modelo<select id="kMd" style="min-height:44px;padding:8px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:#0b2118;color:#f4efe6;font-size:15px"><option value="claude-sonnet-5-5">Sonnet 5.5 · equilibrado (recomendado)</option><option value="claude-haiku-5-5">Haiku 5.5 · mais rápido e econômico</option><option value="claude-opus-5-5">Opus 5.5 · máxima qualidade, mais caro</option></select></label>'
  +'<p id="kMsg" style="margin:0;font-size:14px;min-height:1.4em"></p>'
- +'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button id="kDel" style="min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:none;color:#f4efe6;cursor:pointer">Apagar chave</button><button id="kX" style="min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:none;color:#f4efe6;cursor:pointer">Fechar</button><button id="kOk" style="min-height:40px;padding:0 16px;border-radius:12px;border:0;background:#e0ad4c;color:#22180a;font-weight:600;cursor:pointer">Testar e salvar</button></div></div>';
+ +'<pre id="kDiag" style="display:none;margin:0;white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;background:rgba(0,0,0,.35);padding:10px;border-radius:10px;max-height:220px;overflow:auto"></pre>'+'<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button id="kDiagB" style="min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:none;color:#f4efe6;cursor:pointer">Diagnóstico</button><button id="kDel" style="min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:none;color:#f4efe6;cursor:pointer">Apagar chave</button><button id="kX" style="min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(244,239,230,.2);background:none;color:#f4efe6;cursor:pointer">Fechar</button><button id="kOk" style="min-height:40px;padding:0 16px;border-radius:12px;border:0;background:#e0ad4c;color:#22180a;font-weight:600;cursor:pointer">Testar e salvar</button></div></div>';
  document.body.appendChild(o);const $k=id=>document.getElementById(id);$k("kMd").value=getModel();if(getKey())$k("kIn").placeholder="Chave já salva (cole outra para trocar)";
- $k("kX").onclick=()=>o.remove();$k("kDel").onclick=()=>{try{localStorage.removeItem(KEY);}catch(e){}$k("kMsg").textContent="Chave apagada deste computador.";};
+ $k("kX").onclick=()=>o.remove();
+ $k("kDiagB").onclick=async()=>{const out=$k("kDiag");out.style.display="block";const L=[];const show=()=>{out.textContent=L.join("\n");};
+  L.push("Endereço: "+location.protocol+"//"+location.host+(location.protocol==="https:"?" (seguro: ok)":" (atenção: o microfone exige https)"));
+  L.push("Navegador: "+navigator.userAgent.replace(/^.*\) /,""));
+  const k=getKey();L.push("Chave salva: "+(k?"sim (termina em …"+k.slice(-4)+")":"NÃO"));L.push("Modelo: "+getModel());show();
+  if(k){L.push("Teste da API: testando…");show();
+   try{const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":k,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:getModel(),max_tokens:5,messages:[{role:"user",content:"ok"}]})});
+    let t="";if(!r.ok){try{t=(await r.json()).error.message;}catch(e){}}L[L.length-1]="Teste da API: "+(r.ok?"OK":"ERRO "+r.status+" "+t);}
+   catch(e){L[L.length-1]="Teste da API: FALHOU a conexão ("+(e&&e.message)+")";}show();}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;L.push("Reconhecimento de voz: "+(SR?"disponível":"NÃO disponível neste navegador"));show();
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop());L.push("Microfone: permitido");}catch(e){L.push("Microfone: "+(e&&e.name==="NotAllowedError"?"BLOQUEADO (libere no cadeado ao lado do endereço)":e&&e.name==="NotFoundError"?"nenhum microfone encontrado":"erro "+(e&&e.name)));}show();
+  const vs=(window.speechSynthesis&&speechSynthesis.getVoices().filter(v=>/^pt/i.test(v.lang)))||[];L.push("Vozes em português: "+(vs.length?vs.map(v=>v.name).join(", "):"nenhuma"));show();
+  L.push("\nCopie este texto e envie para o Claude se precisar de ajuda.");show();};$k("kDel").onclick=()=>{try{localStorage.removeItem(KEY);}catch(e){}$k("kMsg").textContent="Chave apagada deste computador.";};
  $k("kOk").onclick=async()=>{const k=$k("kIn").value.trim()||getKey(),m=$k("kMd").value;if(!/^sk-ant-/.test(k)){$k("kMsg").textContent="A chave deve começar com sk-ant-.";return;}
   $k("kMsg").textContent="Testando…";
   try{const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":k,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:m,max_tokens:5,messages:[{role:"user",content:"Diga ok"}]})});
@@ -795,7 +807,7 @@ async function litSources(){if(!mcp)return[];try{const r=await mcp.listTools();r
 const lead=t=>{const p=t.split(/\n\s*\n/).filter(x=>x.trim());let o=p[0]||t;if(o.length<120&&p[1])o+="\n"+p[1];return o.slice(0,700);};
 function capLine(){const ok=x=>x?'<b style="color:var(--leaf)">disponível</b>':'<b style="color:var(--rose)">indisponível nesta tela</b>';
   return "Internet: "+ok(hostNet)+" · Voz do navegador: "+ok(ptVoices().length)+" · Microfone: "+ok(dict)+((!dict)?'<br><span class="mut" style="font-size:13px">O microfone funciona no Chrome (computador) e na janela principal do app Claude para desktop. No app de celular e em outros navegadores, ele e às vezes a voz não ficam disponíveis.</span>':"");}
-function notify(m){$("statusTxt").textContent=m;$("presTxt").textContent=m;clearTimeout(notify.t);notify.t=setTimeout(()=>{if(!busy)setState("idle");},12000);}
+window.__notify=m=>notify(m);window.__bubble=m=>botBubble(m,[],false,true);function notify(m){$("statusTxt").textContent=m;$("presTxt").textContent=m;clearTimeout(notify.t);notify.t=setTimeout(()=>{if(!busy)setState("idle");},12000);}
 const synth=window.speechSynthesis||null;
 function ptVoices(){if(!synth)return[];try{return synth.getVoices().filter(v=>/^pt/i.test(v.lang));}catch(e){return[];}}
 function pickVoice(){const vs=ptVoices();if(!vs.length)return null;const byName=vs.find(v=>v.name===S.bvoice);if(byName)return byName;
