@@ -113,7 +113,7 @@ function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogn
   start(){return new Promise((res,rej)=>{try{rec=new SR();rec.lang="pt-BR";rec.interimResults=true;rec.continuous=true;
    rec.onstart=()=>{S_({state:"listening"});res();};
    rec.onresult=e=>{let interim="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)F_({text:r[0].transcript.trim()});else interim+=r[0].transcript;}if(interim)P_({text:interim});};
-   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){rej({code:"not_granted"});return;}const M={"no-speech":"Não ouvi nada. Clique em Falar e fale logo em seguida.","audio-capture":"Nenhum microfone encontrado. Verifique se o microfone está conectado e liberado no Windows.","network":"O reconhecimento de voz do navegador precisa de internet e não conseguiu se conectar. Tente no Chrome ou verifique a rede.","aborted":""};const m=M[e.error]!==undefined?M[e.error]:"Erro no microfone: "+e.error;if(m&&window.__notify)window.__notify(e.error==="no-speech"?"Conversa pausada. Clique em Falar para continuar.":m);if(m&&e.error!=="no-speech"&&window.__bubble)window.__bubble(m);};
+   rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){rej({code:"not_granted"});return;}if(window.__hfQuiet&&window.__hfQuiet()&&e.error!=="audio-capture")return;const M={"no-speech":"Não ouvi nada. Clique no microfone ou na Atena e fale logo em seguida.","audio-capture":"Nenhum microfone encontrado. Verifique se o microfone está conectado e liberado no Windows.","network":"O reconhecimento de voz do navegador precisa de internet e não conseguiu se conectar. Tente no Chrome ou verifique a rede.","aborted":""};const m=M[e.error]!==undefined?M[e.error]:"Erro no microfone: "+e.error;if(m&&window.__notify)window.__notify(e.error==="no-speech"?"Conversa pausada. Clique no microfone ou na Atena para continuar.":m);if(m&&e.error!=="no-speech"&&window.__bubble)window.__bubble(m);};
    rec.onend=()=>{S_({state:"idle",reason:"stopped"});if(stopRes){stopRes();stopRes=null;}};
    rec.start();}catch(e){rej({code:"error"});}});},
   stop(){return new Promise(r=>{if(!rec)return r();stopRes=r;try{rec.stop();}catch(e){r();}});}};}
@@ -586,7 +586,7 @@ window.ATENA_GOOGLE_SETUP=done=>{if(document.getElementById("gOvl"))return;let c
   <input class="field" id="tSearch" placeholder="Buscar conversas" style="min-height:38px;font-size:14px">
   <div class="threads" id="threads"></div>
   <div id="usage" class="usage" hidden></div>
-  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 17h55</p>
+  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 18h10</p>
   <p id="credits" style="margin:0 10px;font-size:11px;color:var(--mut);line-height:1.35"></p>
   <div class="sfoot nav">
     <button id="helpBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>Como interagir</button>
@@ -775,7 +775,7 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
           <input type="file" id="img" accept="image/*" capture="environment" multiple hidden>
           <button type="button" class="cb" id="cam" aria-label="Tirar foto ou enviar imagem" title="Foto ou imagem (no celular abre a câmera)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
           <button type="button" class="cb" id="dlConv" aria-label="Baixar a conversa" title="Baixar a conversa (Word ou texto)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
-          <textarea id="inp" rows="1" placeholder="Escreva, fale ou anexe um arquivo…"></textarea>
+          <textarea id="inp" rows="1" placeholder="Escreva aqui, ou diga “Atena…” e fale"></textarea>
           <button type="button" class="cb" id="mic" aria-pressed="false" aria-label="Falar" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
           <button class="cb send" id="send" aria-label="Enviar"></button>
         </form>
@@ -951,6 +951,11 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
 }
 @media(prefers-reduced-motion:reduce){.fig,.fig .lean{transition:none}.owlhop,.owlhead,.fig .rig{animation:none!important}}
 @media(max-width:520px){.composer{gap:4px}.composer .cb{width:38px;min-width:38px;height:38px}}
+.fig .rig img{pointer-events:auto;cursor:pointer}
+#mic{color:var(--gold);border-color:rgba(224,173,76,.6)}
+#mic[aria-pressed=true]{background:var(--rose);border-color:var(--rose);color:#fff;animation:micpulse 1.3s ease-out infinite}
+@keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(239,138,108,.6)}100%{box-shadow:0 0 0 14px rgba(239,138,108,0)}}
+#mic.hf{box-shadow:0 0 0 2px rgba(121,195,154,.75);color:#9fe0b8}
 /* serviços do usuário */
 .sh .mini{margin-left:auto;min-height:26px;width:26px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--gold);font-size:16px;line-height:1;cursor:pointer}
 .sh{display:flex;align-items:center}
@@ -1074,7 +1079,7 @@ function setState(s){const a=$("athena");figState(s);app.classList.toggle("activ
 const Q={};
 async function put(id,data){if(!col)return;const q=Q[id]||(Q[id]={busy:false,next:null});q.next=data;if(q.busy)return;q.busy=true;
   while(q.next){const d=q.next;q.next=null;try{await col.doc(id).set(d);$("saveNote").textContent="Salvo neste computador.";}catch(e){$("saveNote").textContent=e&&e.code==="quota_exceeded"?"Espaço cheio: apague conversas antigas.":"Não foi possível salvar agora.";}}q.busy=false;}
-const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,continuous:S.continuous,pitch:S.pitch,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50),projects:S.projects,events:S.events.slice(-300),outbox:S.outbox.slice(-20),depth:S.depth,routine:S.routine,services:S.services});
+const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,continuous:S.continuous,pitch:S.pitch,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50),projects:S.projects,events:S.events.slice(-300),outbox:S.outbox.slice(-20),depth:S.depth,routine:S.routine,services:S.services,handsFree:S.handsFree});
 const saveThread=t=>put("t-"+t.id,{id:t.id,title:t.title,created:t.created,updated:t.updated,project:t.project||"",summary:t.summary||"",sumN:t.sumN||0,svcName:t.svcName||"",svcInstr:t.svcInstr||"",msgs:t.msgs.slice(-40).map(m=>({role:m.role,content:clip(m.content,7000),trace:m.trace||[]}))});
 async function delThread(id){delete T[id];if(col)try{await col.doc("t-"+id).delete();}catch(e){}if(cur===id)cur=null;renderThreads();if(view==="chat")renderChat();}
 
@@ -1526,6 +1531,7 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sCt" ${S.continuous!==false?"checked":""} style="width:18px;height:18px">Conversa contínua: depois de responder por voz, Atena volta a ouvir sozinha</label>
   <label>Tom da voz<select class="field" id="sP">${[[.9,"Mais grave e aveludado"],[1,"Natural"],[1.05,"Suave (padrão)"],[1.15,"Mais leve e doce"]].map(([v,l])=>`<option value="${v}" ${(S.pitch||1.05)===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>Ritmo da fala<select class="field" id="sR">${[[.88,"Lento e suave"],[.95,"Calmo"],[1,"Normal"],[1.12,"Rápido"]].map(([v,l])=>`<option value="${v}" ${S.rate===v?"selected":""}>${l}</option>`).join("")}</select></label>
+  <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sHF" ${HF.on||S.handsFree?"checked":""} style="width:18px;height:18px">Escuta sempre ligada: a Atena ouve o tempo todo e responde quando você diz “Atena…”</label>
   <p style="margin:0;color:var(--mut)">Resposta automática: se você fala, Atena responde falando; se você digita, ela responde por escrito, sem som.</p>
   <label>Créditos das imagens (fonte)<input class="field" id="sC" maxlength="200" value="${esc(S.credits)}" placeholder="Ex.: Imagem da Atena: autor/site; cachoeira: autor/site"></label>
   ${window.ATENA_USAGE?`<label>Orçamento mensal de API (US$), para o medidor e os avisos<input class="field" id="sBud" type="number" min="1" step="1" value="${window.ATENA_USAGE.get().budget||100}"></label>`:""}
@@ -1535,7 +1541,7 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   $("capInfo").innerHTML=capLine();
   $("tryB").addEventListener("click",()=>{const o=S.bvoice,r=S.rate,pp=S.pitch;S.bvoice=$("sB").value;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;S.continuous=$("sCt").checked;speakBrowser("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?").then(()=>{});S.bvoice=o;S.rate=r;S.pitch=pp;});
   $("dlg").querySelectorAll("[data-try]").forEach(b=>b.addEventListener("click",()=>{if(!tts){notify("Voz do Claude indisponível nesta tela");return;}const v=b.dataset.try;tts.speak("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?",Object.assign({language:"pt-BR",rate:+$("sR").value||1},v?{voice:v}:{})).catch(e=>notify("Voz do Claude não tocou"+(e&&e.code?" ("+e.code+")":"")));}));
-  $("dx").onclick=()=>{if($("sBud")){window.ATENA_USAGE.setBudget($("sBud").value);renderUsage();}S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;stopSpeech();saveState();renderHome();closeDlg();};});
+  $("dx").onclick=()=>{if($("sHF")&&$("sHF").checked!==HF.on)hfSet($("sHF").checked);if($("sBud")){window.ATENA_USAGE.setBudget($("sBud").value);renderUsage();}S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;stopSpeech();saveState();renderHome();closeDlg();};});
 $("mode").addEventListener("change",e=>{S.mode=e.target.value;saveState();});
 $("depth").addEventListener("change",e=>{S.depth=e.target.value;saveState();if(S.depth==="deep")notify("Pesquisa profunda: respostas mais completas e com muitas fontes; leva alguns minutos e gasta mais crédito.");});
 $("projBtn").addEventListener("click",chooseProject);
@@ -1673,7 +1679,7 @@ if(synth)try{synth.onvoiceschanged=()=>{};synth.getVoices();}catch(e){}
 function speakBrowser(text){return new Promise(res=>{if(!synth){notify("Este navegador não tem voz disponível");return res(false);}
   try{synth.cancel();const u=new SpeechSynthesisUtterance(plain(text).slice(0,3000));const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}else u.lang="pt-BR";u.rate=S.rate;u.pitch=S.pitch||1.05;
     u.onstart=()=>setState("speaking");u.onboundary=()=>{mt=.6+Math.random()*.4;mnext=performance.now()+110;};
-    u.onend=()=>{if(!busy)setState("idle");res(true);};u.onerror=e=>{if(!busy)setState("idle");if(e&&e.error!=="interrupted"&&e.error!=="canceled")notify("Voz do navegador falhou ("+(e.error||"erro")+")");res(false);};
+    u.onend=()=>{if(!busy)setState("idle");res(true);};u.onerror=e=>{if(!busy)setState("idle");if(e&&e.error!=="interrupted"&&e.error!=="canceled")notify(e.error==="not-allowed"?"O navegador só me deixa falar depois de um toque na página: toque ou aperte uma tecla uma vez.":"Voz do navegador falhou ("+(e.error||"erro")+")");res(false);};
     synth.speak(u);}catch(e){notify("Voz do navegador indisponível");res(false);}});}
 function stopSpeech(){if(tts)try{tts.stop();}catch(e){}if(synth)try{synth.cancel();}catch(e){}}
 async function speak(text){if(S.engine==="browser"||!tts)return speakBrowser(text);setState("speaking");
@@ -1698,25 +1704,66 @@ async function send(text,byVoice){text=text.trim();if(!text&&imgs.length)text="A
   const opts={cache:false,signal:abort.signal,tools:await tools(trace),modelTier:"complex",depth:S.depth,threadId:t.id,onText:({text})=>{body.innerHTML=md(text);scroll();}};if(pics.length)opts.images=pics;if(natives.length)opts.files=natives.map(d=>d.file);
   try{const r=await sample(buildMessages(t,byVoice),opts);
     natives.forEach(d=>{d.sent=true;d.nativeNow=false;d.uploadNow=false;});const ans=(r.text||"").trim()||"(sem resposta)";body.innerHTML=md(ans);addActs(el,ans);t.msgs.push({role:"assistant",content:ans,trace:tr});t.updated=Date.now();saveThread(t);renderThreads();
-    setBusy(false);setTimeout(()=>summarize(t),1500);if(S.speak&&byVoice)await speak((ans.split(/\n\s*\n/).find(x=>x.trim())||ans).slice(0,700));if(byVoice&&S.continuous!==false&&window.__autoListen)window.__autoListen();
-  }catch(e){docs.forEach(d=>{d.nativeNow=false;d.uploadNow=false;});const c=e&&e.code,part=e&&e.text;el.classList.add("err");
+    setBusy(false);setTimeout(()=>summarize(t),1500);if(S.speak&&byVoice)await speak((ans.split(/\n\s*\n/).find(x=>x.trim())||ans).slice(0,700));afterAnswer(byVoice);
+  }catch(e){setTimeout(()=>afterAnswer(false),300);docs.forEach(d=>{d.nativeNow=false;d.uploadNow=false;});const c=e&&e.code,part=e&&e.text;el.classList.add("err");
     body.textContent=c==="no_key"?"Conecte a Atena: clique em Chave e modelo, no menu, e cole sua chave de API.":c==="bad_key"?"Chave de API inválida ou revogada. Abra Chave e modelo e cole a chave de novo.":c==="no_credit"?"Sem crédito de API disponível agora. Confira no Claude Console se o crédito do Max foi vinculado à organização da chave.":c==="network"?"Não consegui conectar à API do Claude ("+(e.message||"rede")+"). Verifique a internet, ou se um antivírus ou firewall bloqueia api.anthropic.com.":(c==="api_error"||c==="unknown")?"Erro: "+(e.message||"tente de novo"):c==="not_granted"?"Permissão para conversar com o Claude não concedida.":c==="rate_limited"?"Limite momentâneo atingido. Tente novamente em instantes.":part?part+"\n\n(resposta interrompida)":"Resposta interrompida ou indisponível. Tente de novo.";
     if(part){t.msgs.push({role:"assistant",content:part,trace:tr});}else t.msgs.pop();saveThread(t);setBusy(false);}
   setState("idle");}
 function grow(){const t=$("inp");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px";}
 $("inp").addEventListener("input",()=>{grow();figAttend();});
 $("dlConv").addEventListener("click",downloadConv);
+$("athena").addEventListener("click",()=>{if(view==="chat")micToggle();});
+document.addEventListener("pointerdown",function unlock(){try{if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u);}}catch(e){}document.removeEventListener("pointerdown",unlock,true);document.removeEventListener("keydown",unlock,true);},true);
+document.addEventListener("keydown",function unlock2(){try{if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u);}}catch(e){}document.removeEventListener("pointerdown",unlock2,true);document.removeEventListener("keydown",unlock2,true);},true);
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();const v=dictated;dictated=false;send($("inp").value,v);}});
 $("fC").addEventListener("submit",e=>{e.preventDefault();if(busy){if(abort)abort.abort();return;}const v=dictated;dictated=false;send($("inp").value,v);});
 $("send").innerHTML=ICON.send;
 
 /* ---------- voice input ---------- */
-let base="",dictated=false,listening=false;
-let silT=null;function armSilence(){clearTimeout(silT);silT=setTimeout(()=>{if(listening&&dict&&$("inp").value.trim()){dictated=true;dict.stop().catch(()=>{});}},1700);}
+let base="",dictated=false,listening=false,heard=false;
+let silT=null;function armSilence(){clearTimeout(silT);silT=setTimeout(()=>{const cur=HF.mode==="hands"?HF.text:$("inp").value;if(listening&&dict&&cur.trim()){dictated=true;dict.stop().catch(()=>{});}},HF.mode==="hands"?1300:1700);}
+/* ---------- escuta sempre ligada: responde quando chamada pelo nome ---------- */
+const HF={on:false,until:0,fails:0,t:null,mode:"manual",text:"",asked:false};
+const WAKE=/(^|[^a-zà-ú])(a\s?t[eê]n[aeo]|athena|atenas)([^a-zà-ú]|$)/i;
+const STOPW=/\b(pare de (me )?ouvir|para de (me )?ouvir|pausar? (a )?escuta|desligu?e a escuta|n[aã]o (me )?escute)\b/i;
+const MUTEW=/^\s*(atena[,!. ]*)?(pare|para|sil[eê]ncio|chega|cala(-se)?)[.! ]*$/i;
+window.__hfQuiet=()=>HF.on&&HF.mode==="hands";
+const inWindow=()=>Date.now()<HF.until;
+function hfCaption(t){const el=$("statusTxt");if(!el)return;el.textContent=t?("“"+(t.length>60?"…"+t.slice(-58):t)+"”"):(HF.on?(inWindow()?"Ouvindo você…":"Diga “Atena…” para me chamar"):"Pronta para ajudar");}
+function hfMic(){const m=$("mic");if(!m)return;m.classList.toggle("hf",HF.on);m.title=HF.on?"Escuta ligada: diga “Atena…”. Clique para falar agora sem dizer o nome.":"Falar com a Atena";}
+function hfResume(ms){clearTimeout(HF.t);if(!HF.on)return;HF.t=setTimeout(()=>{if(!HF.on)return;if(listening)return;if(busy||speakingNow()){hfResume(700);return;}
+  HF.mode="hands";HF.text="";base="";dictated=false;heard=false;
+  dict.start().then(()=>{HF.fails=0;}).catch(e=>{if(e&&e.code==="not_granted"){hfSet(false);botBubble("Para eu ouvir você sem cliques, preciso do microfone. Clique no cadeado ao lado do endereço, permita o microfone e recarregue.",[],false,true);return;}
+    HF.fails++;if(HF.fails>6){hfSet(false);notify("A escuta automática parou por falhas seguidas do reconhecimento de voz. Clique no microfone para retomar.");return;}hfResume(1500*HF.fails);});},ms==null?400:ms);}
+function hfSet(on){HF.on=!!on&&!!dict;S.handsFree=!!on;saveState();hfMic();hfCaption("");if(HF.on)hfResume(200);else{clearTimeout(HF.t);if(listening&&HF.mode==="hands")dict.stop().catch(()=>{});}}
+function speakingNow(){try{return !!(window.speechSynthesis&&speechSynthesis.speaking)||talk;}catch(e){return talk;}}
+function hfHeard(){const text=(HF.text||"").replace(/\s+/g," ").trim();HF.text="";base="";hfCaption("");
+  if(!text){hfResume(250);return;}
+  if(STOPW.test(text)&&(WAKE.test(text)||inWindow())){hfSet(false);notify("Escuta automática desligada. Clique no microfone para falar.");return;}
+  if(MUTEW.test(text)&&(WAKE.test(text)||speakingNow()||inWindow())){stopSpeech();HF.until=Date.now()+20000;hfResume(300);return;}
+  if(!WAKE.test(text)&&!inWindow()){hfResume(250);return;}
+  const q=text.replace(/^.*?\b(a\s?t[eê]n[aeo]|athena|atenas)\b[\s,.:;!?-]*/i,"").trim();
+  if(!q||q.length<2){HF.until=Date.now()+25000;speak("Sim?").then(()=>hfResume(200));return;}
+  if(busy){hfResume(600);return;}
+  send(WAKE.test(text)?q:text,true);}
+function afterAnswer(byVoice){if(HF.on){if(byVoice)HF.until=Date.now()+30000;hfResume(500);return;}
+  if(byVoice&&S.continuous!==false&&dict&&!listening)setTimeout(()=>{if(!busy&&!listening&&dict){HF.mode="manual";base="";dictated=false;heard=false;dict.start().catch(()=>{});}},450);}
+async function hfBoot(){if(!dict)return;const mobile=/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent);
+  const want=S.handsFree===undefined?!mobile:S.handsFree;hfMic();if(!want)return;
+  let st="prompt";try{if(navigator.permissions&&navigator.permissions.query)st=(await navigator.permissions.query({name:"microphone"})).state;}catch(e){st="unknown";}
+  if(st==="granted"||st==="unknown"){hfSet(true);return;}
+  if(st==="denied"){botBubble("A escuta automática está pronta, mas o microfone está bloqueado neste site. Clique no cadeado ao lado do endereço › Microfone › Permitir, e recarregue.",[],false,true);return;}
+  if(HF.asked)return;HF.asked=true;
+  const el=botBubble("Para eu ouvir você sem precisar clicar, autorize o microfone **uma única vez**. Depois é só dizer “Atena…” e falar.",[],false,true);
+  const b=document.createElement("button");b.className="btn pri";b.style.marginTop="8px";b.textContent="Autorizar microfone";b.onclick=()=>{b.remove();hfSet(true);};el.querySelector(".b").appendChild(b);}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&HF.on&&!listening)hfResume(300);});
+
 function micToggle(){if(!dict){botBubble("O microfone funciona no Chrome e na janela principal do app Claude para desktop. Aqui, digite sua mensagem.",[],false,true);return;}
+  if(listening&&HF.mode==="hands"){HF.until=Date.now()+30000;hfCaption("");setState("listening");notify("Pode falar: estou ouvindo.");return;}
   if(listening){dict.stop().catch(()=>{});return;}
+  HF.mode="manual";clearTimeout(HF.t);
   stopSpeech();base=$("inp").value?$("inp").value+" ":"";dictated=false;dict.start().catch(e=>{if(e&&e.code==="not_granted"){$("mic").hidden=true;botBubble(location.protocol==="file:"?"O navegador bloqueia o microfone em arquivos abertos direto do computador. Para conversar por voz, abra a ATENA pelo endereço https (GitHub Pages) e permita o microfone quando o navegador pedir.":"Microfone bloqueado. Clique no cadeado ao lado do endereço, permita o microfone e recarregue a página. No Windows, confira também Configurações › Privacidade › Microfone.",[],false,true);}});}
-$("mic").addEventListener("click",micToggle);window.__autoListen=()=>setTimeout(()=>{if(!busy&&!listening&&dict){base=$("inp").value?$("inp").value+" ":"";dictated=false;dict.start().catch(()=>{});notify("Pode falar: estou ouvindo. Fique em silêncio para pausar a conversa.");}},450);
+$("mic").addEventListener("click",micToggle);
 $("talkBtn").addEventListener("click",micToggle);$("talkBtn2").addEventListener("click",micToggle);
 $("testV").addEventListener("click",()=>{S.speak=true;voiceLabel();speak("Olá! Eu sou Atena. Se você está me ouvindo, a voz está funcionando.");});
 $("homeMic").addEventListener("click",()=>{go("chat");micToggle();});
@@ -1753,11 +1800,11 @@ addEventListener("resize",placeAthena);
 (async()=>{const c=window.claude;if(!c||!c.use){$("saveNote").textContent="Carregando…";return;}
   c.use("sample").then(async s=>{sample=s;if(s)try{canImg=!!(await s.limits()).images;}catch(e){}});c.use("downloads").then(d=>{downloads=d;});c.use("mcp").then(async m=>{mcp=m;if(m)try{const r=await m.listTools();hostNet=(r.servers||[]).some(x=>/^host:(ddg-search|academic-research)$/.test(x.server)&&x.tools&&x.tools.length);}catch(e){}});
   c.use("tts").then(t=>{tts=t;if(!t)return;t.onState(({state})=>{if(state==="speaking")setState("speaking");else if(!busy&&!listening)setState("idle");});});
-  c.use("dictation").then(d=>{dict=d;if(!d)return;$("mic").hidden=false;
-    d.onPartial(({text})=>{$("inp").value=base+text;grow();armSilence();});
-    d.onFinal(({text})=>{base+=text+" ";$("inp").value=base;dictated=true;grow();armSilence();});
+  c.use("dictation").then(d=>{dict=d;if(!d)return;$("mic").hidden=false;if(col)setTimeout(hfBoot,800);
+    d.onPartial(({text})=>{heard=true;if(HF.mode==="hands"){HF.text=base+text;hfCaption(HF.text);if(WAKE.test(HF.text)||inWindow())setState("listening");}else{$("inp").value=base+text;grow();}armSilence();});
+    d.onFinal(({text})=>{heard=true;base+=text+" ";if(HF.mode==="hands"){HF.text=base;hfCaption(HF.text);}else{$("inp").value=base;grow();}dictated=true;armSilence();});
     d.onState(({state})=>{listening=state==="listening";$("mic").setAttribute("aria-pressed",listening);
-      if(listening)setState("listening");else{if(!busy)setState("idle");if(dictated&&$("inp").value.trim()){dictated=false;send($("inp").value,true);}}});});
+      if(listening){heard=false;if(HF.mode!=="hands"||inWindow())setState("listening");else hfCaption("");}else{clearTimeout(silT);if(!busy)setState("idle");if(HF.mode==="hands"){dictated=false;heard=false;hfHeard();return;}if((dictated||heard)&&$("inp").value.trim()){dictated=false;heard=false;send($("inp").value,true);}else if(HF.on)hfResume(600);}});});
   const [d,u]=await Promise.all([c.use("db"),c.use("user")]);const id=u?await u.id():null;
   if(!d||!id){$("saveNote").textContent="Sem salvamento nesta visualização.";return;}
   const cl=d.collection("data/users/"+id);
@@ -1768,12 +1815,12 @@ addEventListener("resize",placeAthena);
         if(typeof v.rate==="number")S.rate=v.rate;if(v.cfg===3&&typeof v.speak==="boolean")S.speak=v.speak;if(v.cfg===3&&typeof v.engine==="string")S.engine=v.engine;if(typeof v.bvoice==="string")S.bvoice=v.bvoice;if(typeof v.credits==="string")S.credits=v.credits;if(typeof v.pitch==="number")S.pitch=v.pitch;if(typeof v.continuous==="boolean")S.continuous=v.continuous;renderCredits();if(v.cfg>=2&&typeof v.speakAll==="boolean")S.speakAll=v.speakAll;if(typeof v.speakFull==="boolean")S.speakFull=v.speakFull;
         ["tasks","deadlines","notes","memory"].forEach(k=>{if(Array.isArray(v[k]))S[k]=v[k].filter(x=>x&&typeof x.text==="string");});
         if(Array.isArray(v.projects))S.projects=v.projects.filter(p=>p&&typeof p.name==="string").map(p=>Object.assign({desc:"",notes:"",due:"",items:[],area:"Pesquisa",status:"Em andamento"},p,{items:Array.isArray(p.items)?p.items:[]}));
-        if(Array.isArray(v.events))S.events=v.events.filter(e=>e&&typeof e.title==="string"&&typeof e.date==="string");if(Array.isArray(v.outbox))S.outbox=v.outbox.filter(o=>o&&typeof o.body==="string");if(DEPTH_HINT[v.depth]||v.depth==="normal")S.depth=v.depth;if(v.routine&&typeof v.routine==="object")S.routine=v.routine;if(Array.isArray(v.services))S.services=v.services.filter(x=>x&&typeof x.name==="string"&&typeof x.instr==="string");}
+        if(Array.isArray(v.events))S.events=v.events.filter(e=>e&&typeof e.title==="string"&&typeof e.date==="string");if(Array.isArray(v.outbox))S.outbox=v.outbox.filter(o=>o&&typeof o.body==="string");if(DEPTH_HINT[v.depth]||v.depth==="normal")S.depth=v.depth;if(v.routine&&typeof v.routine==="object")S.routine=v.routine;if(typeof v.handsFree==="boolean")S.handsFree=v.handsFree;if(Array.isArray(v.services))S.services=v.services.filter(x=>x&&typeof x.name==="string"&&typeof x.instr==="string");}
       else if(doc.id.startsWith("pf-")&&Array.isArray(v.files)&&typeof v.id==="string"){PF[v.id]=v.files.filter(f=>f&&typeof f.text==="string");}
       else if(doc.id.startsWith("pg-")&&typeof v.html==="string"&&typeof v.id==="string"){PG[v.id]={id:v.id,title:String(v.title||"Página"),html:v.html,created:+v.created||0,updated:+v.updated||0};}
       else if(doc.id.startsWith("t-")&&Array.isArray(v.msgs)&&typeof v.id==="string"){T[v.id]={id:v.id,title:String(v.title||"Conversa"),created:+v.created||0,updated:+v.updated||0,project:String(v.project||""),summary:String(v.summary||""),sumN:+v.sumN||0,svcName:String(v.svcName||""),svcInstr:String(v.svcInstr||""),msgs:v.msgs.filter(m=>m&&(m.role==="user"||m.role==="assistant")&&typeof m.content==="string")};}});
     if(!snap.docs.length)setTimeout(()=>{if($("ovl").hidden)$("helpBtn").click();},600);
-    col=cl;$("mode").value=S.mode;voiceLabel();renderBoards();renderHome();renderThreads();renderProjects();renderAgenda();renderMail();renderPages();$("depth").value=S.depth;renderUsage();renderProjChip();renderSvcList();if(view==="chat")renderChat();
+    col=cl;$("mode").value=S.mode;voiceLabel();renderBoards();renderHome();renderThreads();renderProjects();renderAgenda();renderMail();renderPages();$("depth").value=S.depth;renderUsage();renderProjChip();renderSvcList();if(view==="chat")renderChat();setTimeout(hfBoot,1200);
     $("saveNote").textContent="Seus dados ficam salvos só neste computador e navegador.";
   }catch(e){clearTimeout(timer);$("saveNote").textContent="Não foi possível carregar os dados salvos.";}
 })();
