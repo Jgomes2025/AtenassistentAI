@@ -231,8 +231,15 @@ async function sample(input,opts={}){
    msgs.push({role:"assistant",content:res.content});
    if(res.stop_reason==="pause_turn")continue;
    if(res.stop_reason==="tool_use"){const out=[];for(const b of res.content.filter(x=>x.type==="tool_use")){const t=local.find(x=>x.name===b.name);let r;try{r=t?await t.execute(b.input||{}):{erro:"ferramenta desconhecida"};}catch(e){r={erro:String(e&&e.message||e)};}out.push({type:"tool_result",tool_use_id:b.id,content:JSON.stringify(r).slice(0,30000)});}
+    if(step>=steps-6)out.push({type:"text",text:"(Aviso do sistema: restam poucas etapas. Pare de pesquisar e escreva AGORA a resposta final completa com o que já coletou; só chame mais ferramentas se for para entregar o resultado, como gerar o arquivo pedido.)"});
     msgs.push({role:"user",content:out});continue;}
-   break;}}
+   break;}
+  const lastM=msgs[msgs.length-1];
+  if(!full.trim()||(lastM&&lastM.role==="user")){tr("Concluindo com o que já foi coletado");
+   if(!(lastM&&lastM.role==="user"))msgs.push({role:"user",content:"Escreva agora a resposta final completa ao pedido original, usando tudo o que já foi pesquisado e lido. Não chame ferramentas."});
+   const fb=Object.assign({},body,{tool_choice:{type:"none"}});delete fb.container;
+   try{const res=await call(fb,opts.signal,onText,onBlock);msgs.push({role:"assistant",content:res.content});}
+   catch(e){if(e&&e.status===400){delete fb.tool_choice;fb.tools=[];delete fb.tools;const res=await call(fb,opts.signal,onText,onBlock);msgs.push({role:"assistant",content:res.content});}else throw e;}}}
  catch(e){console.error("Atena erro:",e);if(e&&e.name==="AbortError")throw{code:"cancelled",text:full||undefined};throw{code:(e&&e.code)||"unknown",message:(e&&e.message)||String(e),text:full||undefined};}
  const fids=findFiles(msgs.filter(m=>m.role==="assistant").map(m=>(Array.isArray(m.content)?m.content:[]).filter(b=>/code_execution_tool_result/.test(b.type||""))),[]);
  const usedCode=msgs.some(m=>m.role==="assistant"&&Array.isArray(m.content)&&m.content.some(b=>/code_execution/.test(b.name||b.type||"")));
@@ -604,7 +611,7 @@ window.ATENA_GOOGLE_SETUP=done=>{if(document.getElementById("gOvl"))return;let c
   <input class="field" id="tSearch" placeholder="Buscar conversas" style="min-height:38px;font-size:14px">
   <div class="threads" id="threads"></div>
   <div id="usage" class="usage" hidden></div>
-  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 20h51</p>
+  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 21h01</p>
   <p id="credits" style="margin:0 10px;font-size:11px;color:var(--mut);line-height:1.35"></p>
   <div class="sfoot nav">
     <button id="helpBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>Como interagir</button>
@@ -984,6 +991,8 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
 .thinking .owlhop{animation-duration:3.4s}
 .app.active .fig.thinking .rig img{animation:workglow 1.8s ease-in-out infinite alternate}
 @keyframes workglow{from{filter:drop-shadow(0 0 10px rgba(243,207,122,.35)) drop-shadow(0 26px 40px rgba(0,0,0,.5))}to{filter:drop-shadow(0 0 26px rgba(243,207,122,.75)) drop-shadow(0 26px 40px rgba(0,0,0,.5))}}
+.trace.many:not(.open)>div:nth-child(n+4):not(:nth-last-child(-n+3)){display:none}
+.trace .tmore{border:0;background:none;color:var(--gold);cursor:pointer;font-size:12.5px;padding:2px 10px;text-decoration:underline;justify-self:start}
 /* serviços do usuário */
 .sh .mini{margin-left:auto;min-height:26px;width:26px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--gold);font-size:16px;line-height:1;cursor:pointer}
 .sh{display:flex;align-items:center}
@@ -1338,7 +1347,7 @@ function extContext(q){const now=new Date();const g=G();
  const ag=/agend|agenda|reuni|semana|amanh|hoje|compromiss|hor[aá]rio|marc|evento|aula|banca|calend/i.test(q||"")?"\nAgenda próxima (7 dias): "+JSON.stringify(agendaItems(null,7).map(x=>({id:x.id,data:x.date,inicio:x.start,titulo:x.title}))):"";
  return `Agora: ${now.toLocaleDateString("pt-BR",{weekday:"long"})}, ${ymd(now)} ${hm(now)} (fuso de Manaus).
 Recursos da página que você opera com ferramentas: Projetos (criar_projeto, atualizar_projeto, listar_projetos); Agenda (agendar_compromisso, ver_agenda, remover_compromisso; ${g?"ligada ao Google Agenda do usuário":"local, Google Agenda não conectado"}); E-mails (${g?"Gmail conectado: buscar_emails, ler_email, ":"Gmail não conectado nesta página; "}preparar_email mostra um cartão e o usuário envia; nunca diga que enviou); Criações (criar_pagina_html, atualizar_pagina_html, ler_pagina_html: páginas HTML completas que o usuário abre e baixa). Ao criar algo com essas ferramentas, responda em uma ou duas frases dizendo onde ficou, sem repetir o conteúdo. Para "marcar", "agendar" ou "lembrar em data", use agendar_compromisso; confirme data e hora numa frase.
-${proj}${ag}${window.ATENA_STANDALONE?"\nLiteratura científica: use buscar_artigos_cientificos (OpenAlex, artigos reais com DOI)"+(scopusCfg().key?" e buscar_scopus (Scopus, com a chave da UFAM)":"")+"; aprofunde com detalhar_artigo; cite apenas trabalhos que vieram dessas ferramentas, de páginas lidas ou de arquivos do usuário; confira com validar_referencias antes de entregar (o Word já confere sozinho e devolve o que corrigir). Para síntese com texto completo do ScienceDirect, ofereça preparar_pesquisa_leapspace.":""}`;}
+${proj}${ag}${window.ATENA_STANDALONE?"\nLiteratura científica: use buscar_artigos_cientificos (OpenAlex, artigos reais com DOI)"+(scopusCfg().key?" e buscar_scopus (Scopus, com a chave da UFAM)":"")+"; aprofunde com detalhar_artigo passando vários DOIs de uma vez (os resultados de busca já trazem resumo; não confira artigo por artigo); cite apenas trabalhos que vieram dessas ferramentas, de páginas lidas ou de arquivos do usuário; confira com validar_referencias antes de entregar (o Word já confere sozinho e devolve o que corrigir). Para síntese com texto completo do ScienceDirect, ofereça preparar_pesquisa_leapspace.":""}`;}
 
 /* ---------- anexos do Office (Word, Excel, PowerPoint) ---------- */
 const CDN="https://cdnjs.cloudflare.com/ajax/libs/";
@@ -1670,6 +1679,8 @@ async function oaSearch(q,o){o=o||{};const f=[];if(o.de_ano)f.push("from_publica
   const sort=o.ordenar==="citacoes"?"cited_by_count:desc":o.ordenar==="recentes"?"publication_date:desc":"relevance_score:desc";
   const j=await jfetch("https://api.openalex.org/works?search="+encodeURIComponent(q)+(f.length?"&filter="+f.join(","):"")+"&sort="+sort+"&per-page="+Math.max(3,Math.min(25,+o.quantidade||12))+mailto());
   return{total_encontrado:j.meta&&j.meta.count,fonte:"OpenAlex",artigos:(j.results||[]).map(oaWork)};}
+async function oaByDois(dois){const out={};const list=[...new Set(dois.map(d=>String(d).replace(/^https?:\/\/doi\.org\//,"").toLowerCase()).filter(Boolean))].slice(0,50);if(!list.length)return out;
+  const j=await jfetch("https://api.openalex.org/works?filter=doi:"+list.map(encodeURIComponent).join("|")+"&per-page=50"+mailto());(j.results||[]).forEach(w=>{const o=oaWork(w);out[o.doi.toLowerCase()]=o;});return out;}
 async function oaByDoi(doi){const w=await jfetch("https://api.openalex.org/works/https://doi.org/"+encodeURIComponent(String(doi).replace(/^https?:\/\/doi\.org\//,""))+"?"+mailto().slice(1));
   const o=oaWork(w);o.referencias_citadas=(w.referenced_works||[]).length;o.temas=(w.topics||w.concepts||[]).slice(0,6).map(c=>c.display_name);return o;}
 const normT=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
@@ -1704,7 +1715,9 @@ async function scopusSearch(q,n){const c=scopusCfg();if(!c.key)throw new Error("
   try{j=await jfetch(url,h,20000);}catch(e){if(e.status)throw new Error("Scopus respondeu "+e.message+(e.status===401||e.status===403?" (chave ou token institucional sem permissão)":""));
     const g=G();if(!g||(window.ATENA_GOOGLE.version&&window.ATENA_GOOGLE.version()<3))throw new Error("o navegador não conseguiu falar com o Scopus diretamente; conecte o Google (código versão 3) para a Atena usar a ponte");
     const r=await g.call("elsevier",{url,headers:h});if(r.status>=400)throw new Error("Scopus respondeu HTTP "+r.status);j=JSON.parse(r.body);}
-  const sr=j["search-results"]||{};return{total_encontrado:+sr["opensearch:totalResults"]||0,fonte:"Scopus",artigos:(sr.entry||[]).filter(e=>!e.error).map(e=>({titulo:e["dc:title"],primeiro_autor:e["dc:creator"],periodico:e["prism:publicationName"],ano:String(e["prism:coverDate"]||"").slice(0,4),doi:e["prism:doi"]||"",citacoes:+e["citedby-count"]||0,eid:e.eid}))};}
+  const sr=j["search-results"]||{};const arts=(sr.entry||[]).filter(e=>!e.error).map(e=>({titulo:e["dc:title"],primeiro_autor:e["dc:creator"],periodico:e["prism:publicationName"],ano:String(e["prism:coverDate"]||"").slice(0,4),doi:e["prism:doi"]||"",citacoes:+e["citedby-count"]||0,eid:e.eid}));
+  try{const m=await oaByDois(arts.map(a=>a.doi).filter(Boolean));arts.forEach(a=>{const w=m[String(a.doi).toLowerCase()];if(w){a.autores=w.autores;a.resumo=w.resumo;a.link_aberto=w.link_aberto;a.acesso_aberto=w.acesso_aberto;}});}catch(e){}
+  return{total_encontrado:+sr["opensearch:totalResults"]||0,fonte:"Scopus (resumos completados pelo OpenAlex)",artigos:arts};}
 /* importação de referências exportadas (RIS e BibTeX) */
 function parseRIS(t){const recs=[];let r={};for(const line of String(t).split(/\r?\n/)){const m=line.match(/^([A-Z][A-Z0-9])\s{1,2}-\s?(.*)$/);if(!m)continue;const[,k,v]=m;
     if(k==="ER"){if(Object.keys(r).length)recs.push(r);r={};continue;}if(/^(AU|A1|A2)$/.test(k))(r.au=r.au||[]).push(v);else if(/^(TI|T1)$/.test(k))r.ti=v;else if(/^(PY|Y1|DA)$/.test(k))r.py=r.py||v.slice(0,4);
@@ -1729,7 +1742,7 @@ function leapPaste(goal){dialog(`<h3>Resultado do LeapSpace</h3><p class="mut" s
 function scholarTools(trace){if(!window.ATENA_STANDALONE)return[];const L=[
  ["buscar_artigos_cientificos","Busca artigos científicos REAIS no OpenAlex (mais de 250 milhões de trabalhos, com DOI, autores, periódico, citações e resumo). Use primeiro para qualquer levantamento de literatura. Consulta de preferência em inglês, com termos técnicos.",{consulta:{type:"string"},de_ano:{type:"number"},ate_ano:{type:"number"},ordenar:{type:"string",enum:["relevancia","citacoes","recentes"]},acesso_aberto:{type:"boolean"},tipo:{type:"string",enum:["qualquer","artigo","revisao"]},quantidade:{type:"number"}},["consulta"],
   async i=>{trace("Buscou artigos (OpenAlex): "+i.consulta);return await oaSearch(String(i.consulta),i);}],
- ["detalhar_artigo","Traz os metadados completos e o resumo de um artigo pelo DOI (OpenAlex).",{doi:{type:"string"}},["doi"],async i=>{trace("Conferiu o artigo: "+i.doi);return await oaByDoi(i.doi);}],
+ ["detalhar_artigo","Traz metadados completos e resumos pelo DOI (OpenAlex). Passe VÁRIOS DOIs de uma vez em 'dois' (até 50) para economizar etapas.",{doi:{type:"string"},dois:{type:"array",items:{type:"string"}}},[],async i=>{const L=(i.dois||[]).concat(i.doi?[i.doi]:[]);if(L.length>1){trace("Conferiu "+L.length+" artigos de uma vez");const m=await oaByDois(L);return{artigos:Object.values(m)};}trace("Conferiu o artigo: "+L[0]);return await oaByDoi(L[0]);}],
  ["validar_referencias","Confere referências no Crossref (registro oficial de DOIs): diz se cada uma existe, se o DOI corresponde ao título e devolve a forma ABNT correta. Use antes de entregar qualquer texto com referências.",{referencias:{type:"array",items:{type:"string"}}},["referencias"],
   async i=>{const r=await checkRefs((i.referencias||[]).map(String));trace("Conferiu "+r.length+" referências: "+r.filter(x=>x.situacao==="confirmada").length+" confirmadas");return{resultado:r};}],
  ["preparar_pesquisa_leapspace","Prepara uma pesquisa para o usuário rodar no LeapSpace (Elsevier, acesso pela UFAM/CAPES), que traz síntese com textos completos do ScienceDirect e Scopus. Use quando o usuário pedir o LeapSpace ou quando a tarefa exigir síntese profunda de literatura com texto completo. Escreva a pergunta em inglês, específica, com escopo, período e critérios.",{pergunta:{type:"string"},objetivo:{type:"string",description:"o que fazer com o resultado"}},["pergunta"],
@@ -1805,11 +1818,11 @@ $("memBtn").addEventListener("click",memDialog);
 $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["glassy","Voz 2 · Glassy"],["rounded","Voz 3 · Rounded"],["buttery","Voz 4 · Buttery"],["","Voz padrão da sua conta"]];
   dialog(`<h3>Ajustes</h3>
   <label>Como Atena deve chamar você<input class="field" id="sU" maxlength="40" value="${esc(S.user)}" placeholder="Ex.: Professor Carlos"></label>
-  <label>Mecanismo de voz<select class="field" id="sE"><option value="claude" ${S.engine!=="browser"?"selected":""}>Voz do Claude</option><option value="browser" ${S.engine==="browser"?"selected":""}>Vozes do navegador (inclui vozes femininas em português)</option></select></label>
+  ${window.ATENA_STANDALONE?"":`<label>Mecanismo de voz<select class="field" id="sE"><option value="claude" ${S.engine!=="browser"?"selected":""}>Voz do Claude</option><option value="browser" ${S.engine==="browser"?"selected":""}>Vozes do navegador (inclui vozes femininas em português)</option></select></label>`}
   ${ptVoices().length<=1?`<div style="padding:12px;border-radius:12px;background:rgba(224,173,76,.12);border:1px solid rgba(224,173,76,.45);font-size:14px;display:grid;gap:6px"><b style="color:var(--gold)">Este navegador só tem ${ptVoices().length?"uma voz em português ("+esc(ptVoices()[0].name)+")":"nenhuma voz em português"}. Por isso a voz não muda.</b><span>Para ter outras vozes, sem pagar nada:</span><span>1. <b>Melhor opção:</b> abra a Atena no <b>Microsoft Edge</b> (já vem no Windows). Ele traz vozes femininas naturais: <b>Francisca</b> e <b>Thalita</b>. A Atena escolhe a Francisca sozinha.</span><span>2. No Chrome: Windows › Configurações › Hora e idioma › Fala › <b>Adicionar vozes</b> › Português (Brasil). Depois feche e abra o Chrome; aparecerá a voz <b>Maria</b>.</span></div>`:""}
   <label>Voz do navegador<span style="display:flex;gap:8px"><select class="field" id="sB">${rankVoices(ptVoices()).map(v=>`<option value="${esc(v.name)}" ${(pickVoice()||{}).name===v.name?"selected":""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")||"<option value=''>Nenhuma voz em português encontrada</option>"}</select><button type="button" class="btn" id="tryB">Ouvir</button></span></label>
-  <div style="display:grid;gap:8px"><span class="mut" style="font-size:14px">Vozes do Claude: ouça cada uma e escolha</span>
-  ${VO.map(([v,l])=>`<label style="display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="radio" name="vv" value="${v}" ${S.voice===v?"checked":""} style="width:18px;height:18px;accent-color:var(--gold)">${l}<button type="button" class="btn" data-try="${v}" style="margin-left:auto;min-height:34px">Ouvir</button></label>`).join("")}</div>
+  ${window.ATENA_STANDALONE?"":`<div style="display:grid;gap:8px"><span class="mut" style="font-size:14px">Vozes do Claude: ouça cada uma e escolha</span>
+  \${VO.map(([v,l])=>\`<label style="display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="radio" name="vv" value="\${v}" \${S.voice===v?"checked":""} style="width:18px;height:18px;accent-color:var(--gold)">\${l}<button type="button" class="btn" data-try="\${v}" style="margin-left:auto;min-height:34px">Ouvir</button></label>\`).join("")}</div>`}
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sCt" ${S.continuous!==false?"checked":""} style="width:18px;height:18px">Conversa contínua: depois de responder por voz, Atena volta a ouvir sozinha</label>
   <label>Tom da voz<select class="field" id="sP">${[[.9,"Mais grave e aveludado"],[1,"Natural"],[1.05,"Suave (padrão)"],[1.15,"Mais leve e doce"]].map(([v,l])=>`<option value="${v}" ${(S.pitch||1.05)===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>Ritmo da fala<select class="field" id="sR">${[[.88,"Lento e suave"],[.95,"Calmo"],[1,"Normal"],[1.12,"Rápido"]].map(([v,l])=>`<option value="${v}" ${S.rate===v?"selected":""}>${l}</option>`).join("")}</select></label>
@@ -1826,7 +1839,7 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   $("capInfo").innerHTML=capLine();
   $("tryB").addEventListener("click",()=>{const o=S.bvoice,r=S.rate,pp=S.pitch;S.bvoice=$("sB").value;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;S.continuous=$("sCt").checked;speakBrowser("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?").then(()=>{});S.bvoice=o;S.rate=r;S.pitch=pp;});
   $("dlg").querySelectorAll("[data-try]").forEach(b=>b.addEventListener("click",()=>{if(!tts){notify("Voz do Claude indisponível nesta tela");return;}const v=b.dataset.try;tts.speak("Olá. Eu sou Atena, sua conselheira. Vamos transformar conhecimento em ação?",Object.assign({language:"pt-BR",rate:+$("sR").value||1},v?{voice:v}:{})).catch(e=>notify("Voz do Claude não tocou"+(e&&e.code?" ("+e.code+")":"")));}));
-  $("dx").onclick=()=>{if($("sScK")){try{localStorage.setItem(SCK,JSON.stringify({key:$("sScK").value.trim(),inst:$("sScI").value.trim()}));}catch(e){}}if($("sHoot"))S.hoot=$("sHoot").checked;if($("sQ"))S.quality=$("sQ").value;if($("sHF")&&$("sHF").checked!==HF.on)hfSet($("sHF").checked);if($("sBud")){window.ATENA_USAGE.setBudget($("sBud").value);renderUsage();}S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;stopSpeech();saveState();renderHome();closeDlg();};});
+  $("dx").onclick=()=>{if(!$("sE")&&window.ATENA_STANDALONE)S.engine="browser";if($("sScK")){try{localStorage.setItem(SCK,JSON.stringify({key:$("sScK").value.trim(),inst:$("sScI").value.trim()}));}catch(e){}}if($("sHoot"))S.hoot=$("sHoot").checked;if($("sQ"))S.quality=$("sQ").value;if($("sHF")&&$("sHF").checked!==HF.on)hfSet($("sHF").checked);if($("sBud")){window.ATENA_USAGE.setBudget($("sBud").value);renderUsage();}if($("sE"))S.engine=$("sE").value;S.bvoice=$("sB").value||S.bvoice;S.user=$("sU").value.trim();S.credits=$("sC").value.trim();renderCredits();const r=$("dlg").querySelector('input[name=vv]:checked');S.voice=r?r.value:S.voice;S.rate=+$("sR").value||1;S.pitch=+$("sP").value||1.05;stopSpeech();saveState();renderHome();closeDlg();};});
 $("mode").addEventListener("change",e=>{S.mode=e.target.value;saveState();});
 $("depth").addEventListener("change",e=>{S.depth=e.target.value;saveState();if(S.depth==="deep")notify("Pesquisa profunda: respostas mais completas e com muitas fontes; leva alguns minutos e gasta mais crédito.");});
 $("projBtn").addEventListener("click",chooseProject);
@@ -1873,7 +1886,8 @@ function userBubble(text){const el=document.createElement("div");el.className="m
 function botBubble(text,trace,acts,err){const el=document.createElement("div");el.className="msg bot"+(err?" err":"");
   el.innerHTML=AV+'<div class="b"><div class="who">Atena</div><div class="trace"></div><div class="body"></div></div>';
   (trace||[]).forEach(t=>addTrace(el,t.t,t.f));el.querySelector(".body").innerHTML=text===null?'<span class="typing"><i></i><i></i><i></i></span>':md(text);if(acts)addActs(el,text);$("logi").appendChild(el);scroll();return el;}
-function addTrace(el,t,f){const d=document.createElement("div");if(f)d.className="f";d.textContent=t;el.querySelector(".trace").appendChild(d);}
+function addTrace(el,t,f){const tr=el.querySelector(".trace");const d=document.createElement("div");if(f)d.className="f";d.textContent=t;tr.appendChild(d);
+  const n=tr.querySelectorAll(":scope>div").length;if(n>5){tr.classList.add("many");let b=tr.querySelector(".tmore");if(!b){b=document.createElement("button");b.type="button";b.className="tmore";b.onclick=()=>{tr.classList.toggle("open");upd();};tr.appendChild(b);}const upd=()=>{b.textContent=tr.classList.contains("open")?"ocultar etapas":"ver todas as "+tr.querySelectorAll(":scope>div").length+" etapas";};tr.appendChild(b);upd();}}
 function pushBot(text){const t=T[cur];t.msgs.push({role:"assistant",content:text});botBubble(text,[],true);}
 function addActs(el,text){const a=document.createElement("div");a.className="acts";
   a.innerHTML='<button class="act" data-a="copy">Copiar</button><button class="act" data-a="note">Salvar como nota</button><button class="act" data-a="task">Virar pendência</button>'+(downloads?'<button class="act" data-a="dl">Baixar .md</button>':'')+(tts?'<button class="act" data-a="say">Ouvir</button>':'')+'<button class="act" data-a="re">Refazer</button>';
