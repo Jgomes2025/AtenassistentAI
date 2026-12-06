@@ -181,13 +181,13 @@ async function uploadFile(f){const fd=new FormData();fd.append("file",f,f.name);
 const MK="\n<<<CACHE>>>\n";const CONT={};
 async function sample(input,opts={}){
  if(!getKey()){window.ATENA_SETUP();throw{code:"no_key"};}
- const L=opts.level||"medio";const model=opts.model||(opts.eco?getModel():L==="simples"?"claude-haiku-5-5":(L==="complexo"||L==="pesquisa")?"claude-opus-5-5":getModel());const depth=L==="pesquisa"?"deep":L==="complexo"?"work":"normal";const big=depth==="deep"||depth==="work";const useWeb=!opts.noWeb;
+ const L=opts.level||"medio";const model=opts.model||(opts.eco?getModel():L==="simples"?"claude-haiku-5-5":(L==="complexo"||L==="pesquisa")?(opts.top?"claude-opus-5-5":"claude-sonnet-5-5"):getModel());const depth=L==="pesquisa"?"deep":L==="complexo"?"work":"normal";const big=depth==="deep"||depth==="work";const useWeb=!opts.noWeb;
  const msgs=(typeof input==="string"?[{role:"user",content:input}]:input).map(m=>({role:m.role,content:m.content}));
  const toParts=c=>{if(Array.isArray(c))return c;const s=String(c);if(!s.includes(MK))return[{type:"text",text:s}];const[a,b]=s.split(MK);
   return[Object.assign({type:"text",text:a},a.length>3000?{cache_control:{type:"ephemeral"}}:{}),{type:"text",text:b}];};
  if(msgs.length&&typeof msgs[0].content==="string"&&msgs[0].content.includes(MK))msgs[0].content=toParts(msgs[0].content);
- let tools=useWeb?[{type:"web_search_20250305",name:"web_search",max_uses:depth==="deep"?30:depth==="work"?20:8,user_location:{type:"approximate",city:"Manaus",region:"Amazonas",country:"BR",timezone:"America/Manaus"}},
-  {type:"web_fetch_20250910",name:"web_fetch",max_uses:depth==="deep"?20:depth==="work"?15:6,citations:{enabled:true},max_content_tokens:40000}]
+ let tools=useWeb?[{type:"web_search_20250305",name:"web_search",max_uses:depth==="deep"?20:depth==="work"?12:6,user_location:{type:"approximate",city:"Manaus",region:"Amazonas",country:"BR",timezone:"America/Manaus"}},
+  {type:"web_fetch_20250910",name:"web_fetch",max_uses:depth==="deep"?10:depth==="work"?6:4,citations:{enabled:true},max_content_tokens:depth==="deep"?20000:12000}]
   .concat(flag(CXKEY)?[{type:"code_execution_20250825",name:"code_execution"}]:[]):[];
  const local=opts.tools||[];
  tools=tools.concat(local.map(t=>({name:t.name,description:t.description,input_schema:t.inputSchema||{type:"object",properties:{}}})));
@@ -208,8 +208,10 @@ async function sample(input,opts={}){
  const body={model,max_tokens:big?32000:L==="simples"?8000:16000,messages:msgs,tools};if(!tools.length)delete body.tools;
  if((depth!=="normal")&&flag(THKEY)){body.thinking={type:"adaptive"};body.output_config={effort:"high"};}
  const steps=big?32:14;
- let cont=0;try{for(let step=0;step<steps;step++){
+ let cont=0,mv=null,noMv=false;try{for(let step=0;step<steps;step++){
    if(container&&tools.some(t=>t.name==="code_execution"))body.container=container;else delete body.container;
+   if(mv)delete mv.cache_control;mv=null;{const lm=msgs[msgs.length-1];if(lm){if(typeof lm.content==="string")lm.content=[{type:"text",text:lm.content}];
+     const blk=Array.isArray(lm.content)&&lm.content[lm.content.length-1];if(!noMv&&lm.role==="user"&&blk&&/^(text|tool_result|image|document)$/.test(blk.type||"")&&!blk.cache_control){blk.cache_control={type:"ephemeral"};mv=blk;}}}
    let res;const mark=full.length;
    const callR=async()=>{for(let a=0;;a++){try{return await call(body,opts.signal,onText,onBlock);}catch(e){const st=e&&e.status,m=String(e&&e.message||"");
       const transient=(e&&e.retry)||e&&e.code==="network"||st===429||st===500||st===502||st===503||st===504||st===529||/overloaded|sobrecarreg/i.test(m);
@@ -218,6 +220,7 @@ async function sample(input,opts={}){
    try{res=await callR();}
    catch(e){const m=String(e&&e.message||"");if(!(e&&e.status===400))throw e;
     if(body.thinking&&/thinking|effort|output_config/i.test(m)){console.warn("Atena: raciocínio estendido indisponível",m);flagOff(THKEY);delete body.thinking;delete body.output_config;}
+    else if(/cache_control|breakpoint/i.test(m)){msgs.forEach(x=>{if(Array.isArray(x.content))x.content.forEach(b=>{if(b!==msgs[0].content[0])delete b.cache_control;});});mv=null;noMv=true;}
     else if(body.container&&/container/i.test(m)){container=null;delete CONT[tkey];delete body.container;}
     else if(tools.some(t=>t.name==="code_execution")&&/code.?execution|container_upload|tool/i.test(m)){console.warn("Atena: execução de código indisponível",m);flagOff(CXKEY);
      body.tools=tools=tools.filter(t=>t.name!=="code_execution");msgs.forEach(x=>{if(Array.isArray(x.content))x.content=x.content.filter(p=>p.type!=="container_upload");});}
@@ -237,6 +240,7 @@ async function sample(input,opts={}){
   const lastM=msgs[msgs.length-1];
   if(!full.trim()||(lastM&&lastM.role==="user")){tr("Concluindo com o que já foi coletado");
    if(!(lastM&&lastM.role==="user"))msgs.push({role:"user",content:"Escreva agora a resposta final completa ao pedido original, usando tudo o que já foi pesquisado e lido. Não chame ferramentas."});
+   if(mv)delete mv.cache_control;{const lm=msgs[msgs.length-1];if(typeof lm.content==="string")lm.content=[{type:"text",text:lm.content}];const blk=lm.content[lm.content.length-1];if(!noMv&&blk&&/^(text|tool_result)$/.test(blk.type||"")&&!blk.cache_control){blk.cache_control={type:"ephemeral"};mv=blk;}}
    const fb=Object.assign({},body,{tool_choice:{type:"none"}});delete fb.container;
    try{const res=await call(fb,opts.signal,onText,onBlock);msgs.push({role:"assistant",content:res.content});}
    catch(e){if(e&&e.status===400){delete fb.tool_choice;fb.tools=[];delete fb.tools;const res=await call(fb,opts.signal,onText,onBlock);msgs.push({role:"assistant",content:res.content});}else throw e;}}}
@@ -611,7 +615,7 @@ window.ATENA_GOOGLE_SETUP=done=>{if(document.getElementById("gOvl"))return;let c
   <input class="field" id="tSearch" placeholder="Buscar conversas" style="min-height:38px;font-size:14px">
   <div class="threads" id="threads"></div>
   <div id="usage" class="usage" hidden></div>
-  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 21h01</p>
+  <p style="margin:0 10px;font-size:11px;color:var(--mut)">Versão 05/12 21h43</p>
   <p id="credits" style="margin:0 10px;font-size:11px;color:var(--mut);line-height:1.35"></p>
   <div class="sfoot nav">
     <button id="helpBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>Como interagir</button>
@@ -992,6 +996,7 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
 .app.active .fig.thinking .rig img{animation:workglow 1.8s ease-in-out infinite alternate}
 @keyframes workglow{from{filter:drop-shadow(0 0 10px rgba(243,207,122,.35)) drop-shadow(0 26px 40px rgba(0,0,0,.5))}to{filter:drop-shadow(0 0 26px rgba(243,207,122,.75)) drop-shadow(0 26px 40px rgba(0,0,0,.5))}}
 .trace.many:not(.open)>div:nth-child(n+4):not(:nth-last-child(-n+3)){display:none}
+.costln{font-size:11.5px;color:var(--mut);opacity:.8;margin-top:6px}
 .trace .tmore{border:0;background:none;color:var(--gold);cursor:pointer;font-size:12.5px;padding:2px 10px;text-decoration:underline;justify-self:start}
 /* serviços do usuário */
 .sh .mini{margin-left:auto;min-height:26px;width:26px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--gold);font-size:16px;line-height:1;cursor:pointer}
@@ -1002,6 +1007,7 @@ kbd{font:12px/1 Inter,sans-serif;padding:3px 6px;border-radius:6px;border:1px so
 .svclist .it:hover{background:rgba(255,255,255,.06)}
 .svclist .ed{opacity:0;border:0;background:none;color:var(--mut);cursor:pointer;min-height:30px;padding:0 8px}
 .svclist .it:hover .ed,.svclist .ed:focus{opacity:1}
+.svclist .lki{margin-left:6px;font-size:11px;color:var(--gold);opacity:.8}
 .svclist .empty{font-size:12.5px;color:var(--mut);padding:2px 10px 6px}
 
 #vHome,#vServices{display:none!important}
@@ -1116,8 +1122,8 @@ function setState(s){const a=$("athena");figState(s);app.classList.toggle("activ
 const Q={};
 async function put(id,data){if(!col)return;const q=Q[id]||(Q[id]={busy:false,next:null});q.next=data;if(q.busy)return;q.busy=true;
   while(q.next){const d=q.next;q.next=null;try{await col.doc(id).set(d);$("saveNote").textContent="Salvo neste computador.";}catch(e){$("saveNote").textContent=e&&e.code==="quota_exceeded"?"Espaço cheio: apague conversas antigas.":"Não foi possível salvar agora.";}}q.busy=false;}
-const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,continuous:S.continuous,pitch:S.pitch,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50),projects:S.projects,events:S.events.slice(-300),outbox:S.outbox.slice(-20),depth:S.depth,depthMode:S.depth,routine:S.routine,services:S.services,handsFree:S.handsFree,voiceTip:!!S.voiceTip,quality:S.quality||"auto",hoot:S.hoot!==false});
-const saveThread=t=>put("t-"+t.id,{id:t.id,title:t.title,created:t.created,updated:t.updated,project:t.project||"",summary:t.summary||"",sumN:t.sumN||0,svcName:t.svcName||"",svcInstr:t.svcInstr||"",msgs:t.msgs.slice(-40).map(m=>({role:m.role,content:clip(m.content,7000),trace:m.trace||[],voice:!!m.voice,log:m.log||[]}))});
+const saveState=()=>put("state",{mode:S.mode,user:S.user,voice:S.voice,rate:S.rate,cfg:3,continuous:S.continuous,pitch:S.pitch,credits:S.credits,engine:S.engine,bvoice:S.bvoice,speak:S.speak,speakAll:S.speakAll,speakFull:S.speakFull,tasks:S.tasks,deadlines:S.deadlines,notes:S.notes.slice(-60),memory:S.memory.slice(-50),projects:S.projects,events:S.events.slice(-300),outbox:S.outbox.slice(-20),depth:S.depth,depthMode:S.depth,routine:S.routine,services:S.services,svcGone:S.svcGone||[],popTip:!!S.popTip,handsFree:S.handsFree,voiceTip:!!S.voiceTip,quality:S.quality||"auto",hoot:S.hoot!==false});
+const saveThread=t=>put("t-"+t.id,{id:t.id,title:t.title,created:t.created,updated:t.updated,project:t.project||"",summary:t.summary||"",sumN:t.sumN||0,svcName:t.svcName||"",svcInstr:t.svcInstr||"",msgs:t.msgs.slice(-40).map(m=>({role:m.role,content:clip(m.content,7000),trace:m.trace||[],voice:!!m.voice,log:m.log||[],cost:m.cost||null}))});
 async function delThread(id){delete T[id];if(col)try{await col.doc("t-"+id).delete();}catch(e){}if(cur===id)cur=null;renderThreads();if(view==="chat")renderChat();}
 
 /* ---------- boards ---------- */
@@ -1425,6 +1431,9 @@ function ext2Tools(trace){const g=G();const L=[
   i=>{const o=String(i.origem),d=String(i.destino),m=i.modo||"carro";mapCard("Rota: "+o+" → "+d,"https://maps.google.com/maps?saddr="+encodeURIComponent(o)+"&daddr="+encodeURIComponent(d)+"&dirflg="+({"carro":"d","a pé":"w","ônibus":"r","bicicleta":"b"}[m]||"d")+"&output=embed","https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(o)+"&destination="+encodeURIComponent(d)+"&travelmode="+({"carro":"driving","a pé":"walking","ônibus":"transit","bicicleta":"bicycling"}[m]||"driving"));trace("Mostrou a rota: "+o+" → "+d+" ("+m+")");return{ok:true,situacao:"mapa com a rota exibido na tela; o usuário pode abrir no Google Maps para tempo e trânsito em tempo real"};}],
  ["mostrar_mapa","Mostra um lugar, endereço ou tipo de estabelecimento num mapa na tela (ex.: 'farmácias perto do Adrianópolis, Manaus').",{lugar:{type:"string"}},["lugar"],i=>{const q=String(i.lugar);mapCard(q,"https://maps.google.com/maps?q="+encodeURIComponent(q)+"&output=embed","https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q));trace("Mostrou no mapa: "+q);return{ok:true};}],
  ["abrir_link","Mostra na tela um botão para abrir um site ou link (o navegador não deixa abrir sozinho).",{titulo:{type:"string"},url:{type:"string"}},["url"],i=>{const u=String(i.url);if(!/^https?:\/\//.test(u))throw new Error("url deve começar com http(s)://");const c=document.createElement("div");c.className="pgcard";c.innerHTML=`<span><b>${esc(i.titulo||u)}</b><br><span class="mut" style="font-size:12px">${esc(u.replace(/^https?:\/\//,"").slice(0,60))}</span></span><a class="btn pri" target="_blank" rel="noopener" href="${esc(u)}">Abrir</a>`;attachCard(c);trace("Separou o link: "+(i.titulo||u));return{ok:true};}],
+ ["abrir_servico","Abre um dos links salvos nos Serviços do usuário (ex.: "+(S.services.filter(v=>v.type==="link").map(v=>v.name).join(", ")||"nenhum")+"). Use sempre que ele pedir para abrir, acessar ou entrar em um deles, por voz ou texto.",{nome:{type:"string"}},["nome"],
+  i=>{const v=linkMatch(String(i.nome),true)||S.services.find(x=>x.type==="link"&&nrm(x.name)===nrm(i.nome));if(!v)return{erro:"não encontrei esse link nos Serviços",links:S.services.filter(x=>x.type==="link").map(x=>x.name)};
+    const ok=openLinkSvc(v);attachCard(linkCard(v,ok));trace((ok?"Abriu o link: ":"Separou o link: ")+v.name);return{ok:true,abriu_nova_aba:ok,observacao:v.note||""};}],
  ["ligar_projeto","Liga a conversa atual a um projeto (por id ou nome), para usar a base de conhecimento dele.",{id:{type:"string"}},["id"],i=>{const p=findProj(i.id);linkProject(p.id);trace("Ligou a conversa ao projeto: "+p.name);return{ok:true};}]];
  if(g&&window.ATENA_GOOGLE.drive())L.push(
  ["buscar_no_drive","Busca arquivos no Google Drive do usuário por nome ou conteúdo.",{consulta:{type:"string"}},["consulta"],async i=>{trace("Buscou no Google Drive: "+i.consulta);return{arquivos:await g.call("drive_search",{q:String(i.consulta).slice(0,200),max:15})};}],
@@ -1529,8 +1538,13 @@ function mapCard(title,embed,link){const c=document.createElement("div");c.class
 function voiceTag(el,done){const v=document.createElement("div");v.className="vtag";v.innerHTML='<span>Respondi por voz.</span><button type="button">Ver texto</button>';v.querySelector("button").onclick=()=>{el.classList.toggle("show");v.querySelector("button").textContent=el.classList.contains("show")?"Ocultar texto":"Ver texto";};el.querySelector(".b").insertBefore(v,el.querySelector(".body"));}
 const WORKRX=/\b(artigo|paper|relat[oó]rio|parecer|projeto de (pesquisa|extens[aã]o)|plano de (aula|ensino|trabalho|neg[oó]cio|a[cç][aã]o)|revis[aã]o (sistem|de literatura|bibliogr|integrativa|narrativa)|cap[ií]tulo|resumo expandido|word|docx|documento|planilha|excel|xlsx|apresenta[cç][aã]o|slides?|powerpoint|pptx|of[ií]cio|memorando|edital|disserta[cç][aã]o|tese|tcc|monografia|ementa|proposta|an[aá]lise (de dados|estat|cr[ií]tica|comparativa)|estudo de caso|fundamenta[cç][aã]o|metodologia|question[aá]rio|rubrica|prova|avalia[cç][aã]o|pesquis[ae] (sobre|aprofund|completa)|texto (sobre|acad[eê]mico|cient[ií]fico)|redija|elabore um|elabore uma)\b/i;
 function isWork(text,t){const m=S.quality||"auto";if(m==="eco")return false;if(m==="max")return true;return S.depth!=="normal"||WORKRX.test(text)||!!(t&&t.svcInstr);}
-const WORK_HINT="\n\n[Modo TRABALHO. Entregue com a qualidade de um especialista sênior. Método obrigatório: 1) entenda objetivo, público e formato (assuma o razoável e declare); 2) planeje a estrutura; 3) pesquise amplamente quando o tema exigir fontes (8 a 15 buscas, leia as fontes primárias com web_fetch, prefira artigos revisados por pares, documentos oficiais e normas); 4) escreva o conteúdo COMPLETO, com profundidade, dados, exemplos e argumentação; para artigo científico, de 3.000 a 6.000 palavras se o usuário não definir, com resumo, palavras-chave, introdução, referencial teórico, método, resultados/discussão, conclusão e referências ABNT só das fontes efetivamente lidas; 5) revise criticamente o rascunho (coerência, rigor, lacunas, afirmações sem fonte, repetição, normas) e corrija; 6) só então gere o arquivo com a ferramenta. Na mensagem do chat, em até 6 linhas: o que entregou, principais fontes e limitações honestas.]";
-const LVL={simples:"simples · Haiku 5.5, rápido",medio:"médio · Sonnet 5.5",complexo:"complexo · Opus 5.5 com raciocínio aprofundado",pesquisa:"pesquisa profunda · Opus 5.5 com muitas fontes"};
+const WORK_HINT="\n\n[Modo TRABALHO. Entregue com a qualidade de um especialista sênior. Método obrigatório: 1) entenda objetivo, público e formato (assuma o razoável e declare); 2) planeje a estrutura; 3) pesquise quando o tema exigir fontes: para literatura científica use primeiro buscar_artigos_cientificos (já traz os resumos; peça vários DOIs de uma vez em detalhar_artigo), complete com até 6 buscas na web e leia na íntegra com web_fetch só 2 ou 3 fontes-chave; prefira artigos revisados por pares, documentos oficiais e normas; 4) escreva o conteúdo COMPLETO, com profundidade, dados, exemplos e argumentação; para artigo científico, de 3.000 a 6.000 palavras se o usuário não definir, com resumo, palavras-chave, introdução, referencial teórico, método, resultados/discussão, conclusão e referências ABNT só das fontes efetivamente lidas; 5) revise criticamente o rascunho (coerência, rigor, lacunas, afirmações sem fonte, repetição, normas) e corrija; 6) só então gere o arquivo com a ferramenta. Na mensagem do chat, em até 6 linhas: o que entregou, principais fontes e limitações honestas.]";
+const LVL={simples:"simples · Haiku 5.5, rápido",medio:"médio · Sonnet 5.5",complexo:"complexo · Sonnet 5.5 com raciocínio",pesquisa:"pesquisa profunda · Sonnet 5.5 com muitas fontes"};
+const TOPRX=/\b(capric\w*|m[aá]xima qualidade|qualidade m[aá]xima|melhor poss[ií]vel|use o opus|com o opus|no opus|n[ií]vel m[aá]ximo)\b/i;
+const wantTop=(text,lv)=>(lv==="complexo"||lv==="pesquisa")&&(S.quality==="max"||TOPRX.test(String(text||"")));
+const lvLabel=(lv,top)=>top?LVL[lv].replace("Sonnet 5.5","Opus 5.5"):LVL[lv];
+function costLine(el,c){if(!c||!(c.usd>=0))return;let d=el.querySelector(".costln");if(!d){d=document.createElement("div");d.className="costln";(el.querySelector(".b")||el).appendChild(d);}
+  const v=c.usd<0.01?"menos de US$ 0,01":"US$ "+c.usd.toFixed(2).replace(".",",");d.textContent="Custo desta resposta: "+v+(c.model?" · "+c.model:"");}
 const ROUTER=`Você classifica pedidos feitos a uma assistente de um professor universitário (pesquisa, ensino, gestão acadêmica). Responda com UMA palavra: simples, medio, complexo ou pesquisa.
 simples = cumprimento, conversa curta, confirmação, comando direto (marcar compromisso, criar pendência ou nota, mostrar rota ou mapa, abrir site, ler agenda, buscar e-mails), pergunta factual curta.
 medio = explicar um conceito, resumir um texto ou e-mail, responder um e-mail, dúvida que pede uma busca rápida, análise ou opinião curta, pequenos cálculos.
@@ -1548,25 +1562,61 @@ async function chooseLevel(text,t){const q=String(text||"").trim();
     const m=String(r&&r.text||"").toLowerCase().match(/pesquisa|complexo|m[eé]dio|simples/);if(m)return m[0].replace("médio","medio");}catch(e){}
   return isWork(q,t)?"complexo":"medio";}
 /* ---------- serviços criados pelo usuário ---------- */
-function renderSvcList(){const L=$("svcList");if(!L)return;
-  L.innerHTML=S.services.length?S.services.map(v=>`<div class="it" data-id="${esc(v.id)}"><button type="button" title="${esc(v.instr.slice(0,160))}">${esc(v.name)}</button><button type="button" class="ed" aria-label="Editar serviço">✎</button></div>`).join("")
+function renderSvcList(){const L=$("svcList");if(!L)return;if(Array.isArray(S.services))seedLinks();
+  const sv=svcSorted();L.innerHTML=sv.length?sv.map(v=>`<div class="it${v.type==="link"?" lk":""}" data-id="${esc(v.id)}"><button type="button" title="${esc(v.type==="link"?(v.url+(v.note?" · "+v.note:"")):v.instr.slice(0,160))}">${esc(v.name)}${v.type==="link"?'<span class="lki" aria-hidden="true">↗</span>':""}</button><button type="button" class="ed" aria-label="Editar serviço">✎</button></div>`).join("")
     :'<div class="empty">Seus serviços aparecem aqui. Clique em + para criar.</div>';}
-function svcDialog(v){const isNew=!v;v=v||{id:uid(),name:"",instr:"",mode:"wait"};
+function svcDialog(v){const isNew=!v;v=v||{id:uid(),name:"",instr:"",mode:"wait"};const isL=v.type==="link";
   dialog(`<form id="svf" style="display:grid;gap:12px"><h3>${isNew?"Novo serviço":"Editar serviço"}</h3>
+   <label>Tipo<select class="field" name="type" id="svT"><option value="task" ${isL?"":"selected"}>Tarefa: a Atena executa instruções</option><option value="link" ${isL?"selected":""}>Link: abre um site</option></select></label>
    <label>Nome<input class="field" name="name" maxlength="60" required value="${esc(v.name)}" placeholder="Ex.: Revisar resumo de artigo"></label>
-   <label>O que a Atena deve fazer<textarea class="field" name="instr" rows="6" required placeholder="Ex.: Revise o resumo que eu enviar: clareza, estrutura (objetivo, método, resultados, conclusão), até 250 palavras, normas da revista. Devolva a versão revisada e 3 sugestões.">${esc(v.instr)}</textarea></label>
-   <label>Ao abrir o serviço<select class="field" name="mode"><option value="wait" ${v.mode!=="now"?"selected":""}>Esperar meu texto, arquivo ou fala</option><option value="now" ${v.mode==="now"?"selected":""}>Começar na hora</option></select></label>
+   <label class="svL">Endereço (https://…)<input class="field" name="url" type="url" value="${esc(v.url||"")}" placeholder="https://"></label>
+   <label class="svL">Observação (aparece ao abrir, ex.: ID e senha)<input class="field" name="note" maxlength="200" value="${esc(v.note||"")}"></label>
+   <label class="svL">Outros nomes para pedir por voz (separados por vírgula)<input class="field" name="alias" maxlength="300" value="${esc((v.alias||[]).join(", "))}" placeholder="Ex.: sala do zoom, reunião virtual"></label>
+   <label class="svI">O que a Atena deve fazer<textarea class="field" name="instr" rows="6" placeholder="Ex.: Revise o resumo que eu enviar: clareza, estrutura (objetivo, método, resultados, conclusão), até 250 palavras, normas da revista. Devolva a versão revisada e 3 sugestões.">${esc(v.instr)}</textarea></label>
+   <label class="svI">Ao abrir o serviço<select class="field" name="mode"><option value="wait" ${v.mode!=="now"?"selected":""}>Esperar meu texto, arquivo ou fala</option><option value="now" ${v.mode==="now"?"selected":""}>Começar na hora</option></select></label>
    <div class="row" style="justify-content:space-between">${isNew?"<span></span>":'<button type="button" class="btn" id="svDel">Excluir</button>'}<span style="display:flex;gap:8px"><button type="button" class="btn" id="dx">Cancelar</button><button class="btn pri">Salvar</button></span></div></form>`);
-  $("dx").onclick=closeDlg;if($("svDel"))$("svDel").onclick=()=>{if(confirm("Excluir o serviço “"+v.name+"”?")){S.services=S.services.filter(x=>x.id!==v.id);saveState();renderSvcList();closeDlg();}};
-  $("svf").addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);v.name=String(d.get("name")).trim();v.instr=String(d.get("instr")).trim();v.mode=d.get("mode");
+  const tg=()=>{const L=$("svT").value==="link";document.querySelectorAll("#svf .svL").forEach(x=>x.hidden=!L);document.querySelectorAll("#svf .svI").forEach(x=>x.hidden=L);};$("svT").onchange=tg;tg();
+  $("dx").onclick=closeDlg;if($("svDel"))$("svDel").onclick=()=>{if(confirm("Excluir o serviço “"+v.name+"”?")){S.services=S.services.filter(x=>x.id!==v.id);if(/^lk-/.test(v.id)){S.svcGone=(S.svcGone||[]).concat(v.id);}saveState();renderSvcList();closeDlg();}};
+  $("svf").addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);const L=d.get("type")==="link";v.name=String(d.get("name")).trim();if(!v.name)return;
+    if(L){let u=String(d.get("url")||"").trim();if(u&&!/^https?:\/\//i.test(u))u="https://"+u;if(!/^https?:\/\/\S+\.\S+/.test(u)){alert("Informe um endereço válido, começando com https://");return;}
+      v.type="link";v.url=u;v.note=String(d.get("note")||"").trim();v.alias=String(d.get("alias")||"").split(",").map(x=>x.trim()).filter(Boolean).slice(0,12);v.instr="";}
+    else{v.instr=String(d.get("instr")||"").trim();if(!v.instr){alert("Descreva o que a Atena deve fazer.");return;}delete v.type;delete v.url;delete v.note;delete v.alias;v.mode=d.get("mode");}
     if(isNew)S.services.push(v);saveState();renderSvcList();closeDlg();});}
 function runService(v){const t=newThread(v.name);t.svcName=v.name;t.svcInstr=v.instr;saveThread(t);go("chat");
   if(v.mode==="now")send("Execute o serviço “"+v.name+"”.");
   else{pushBot(`**${v.name}**: pode enviar. Escreva, fale ou anexe o material.`);$("inp").focus();}}
 function svcContext(t){return t&&t.svcInstr?`\nSERVIÇO EM EXECUÇÃO NESTA CONVERSA: ${t.svcName}. Instruções do usuário para este serviço (siga-as à risca em todas as respostas desta conversa): ${t.svcInstr}\n`:"";}
-function initSvc(){renderSvcList();$("svcAdd").addEventListener("click",()=>svcDialog());
+const LINK_SEEDS=[
+ {id:"lk-site",name:"Meu site",url:"https://www.jgsilva.org/",alias:["meu site","site pessoal","jgsilva","minha página","minha pagina","minha homepage"]},
+ {id:"lk-curso",name:"Site do Curso de EP",url:"https://www.engproducao.ufam.edu.br/",alias:["site do curso","curso de ep","site da ep","engenharia de produção","engproducao","página do curso","site do departamento"]},
+ {id:"lk-material",name:"Material de Ensino",url:"https://view.genially.com/61dc526254bd6a0d9e85ef6e",alias:["material de ensino","material didático","materiais de ensino","material das aulas","meu material"]},
+ {id:"lk-zoom",name:"Sala virtual Zoom",url:"https://tinyurl.com/3k64skyc",note:"ID: 924 7161 8997 · Senha: Sy15dp",alias:["zoom","sala virtual","sala do zoom","reunião virtual","videoconferência","aula online","aula remota"]},
+ {id:"lk-ensal",name:"Ensalamento",url:"https://view.genially.com/663bc7a91fee170014c03626",alias:["ensalamento","salas de aula","alocação de salas","mapa de salas","horário das salas"]}];
+function seedLinks(){const gone=S.svcGone||[];let ch=false;LINK_SEEDS.forEach(x=>{if(gone.includes(x.id)||S.services.some(v=>v.id===x.id))return;S.services.push(Object.assign({type:"link",instr:"",mode:"wait"},JSON.parse(JSON.stringify(x))));ch=true;});if(ch)saveState();}
+const svcSorted=()=>S.services.slice().sort((a,b)=>a.name.localeCompare(b.name,"pt-BR",{sensitivity:"base"}));
+const nrm=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();
+const LVERB=/\b(abr(a|e|ir|indo|am)|acess(e|ar|a|o)|entr(e|ar|a)|vai para|va para|ir para|ir pro|me leva\w*|leve-me|mostr\w*|carreg\w*|quero ver|link d[oa])\b/;
+function linkMatch(text,loose){const q=" "+nrm(text).replace(/^(ok |oi |ola )?a ?ten[aeo]\b/,"")+" ";const words=q.trim().split(" ").length;
+  if(!loose&&(!LVERB.test(q)||words>16))return null;let best=null,bs=0,tie=false;
+  S.services.filter(v=>v.type==="link").forEach(v=>{let sc=0;[v.name].concat(v.alias||[]).forEach(a=>{const n=nrm(a);if(n&&q.includes(" "+n+" "))sc=Math.max(sc,n.length+(n===nrm(v.name)?2:0));});
+    if(!sc&&loose)nrm(v.name).split(" ").filter(w=>w.length>4).forEach(w=>{if(q.includes(" "+w+" "))sc=Math.max(sc,1);});
+    if(sc>bs){bs=sc;best=v;tie=false;}else if(sc&&sc===bs)tie=true;});
+  return bs&&!tie?best:null;}
+function linkCard(v,opened){const c=document.createElement("div");c.className="pgcard";
+  c.innerHTML=`<span><b>${esc(v.name)}</b><br><span class="mut" style="font-size:12px">${esc(v.url.replace(/^https?:\/\//,"").slice(0,60))}</span>${v.note?`<br><span style="font-size:13.5px">${esc(v.note)}</span>`:""}</span><a class="btn ${opened?"":"pri"}" target="_blank" rel="noopener" href="${esc(v.url)}">${opened?"Abrir de novo":"Abrir"}</a>`;return c;}
+function tryOpen(url){try{const w=window.open(url,"_blank");if(w){try{w.opener=null;}catch(e){}return true;}}catch(e){}return false;}
+function openLinkSvc(v,o){o=o||{};const opened=tryOpen(v.url);
+  if(o.click){if(opened){notify("Abrindo "+v.name+(v.note?" · "+v.note:""));return true;}
+    if(!cur||!T[cur])newThread(v.name,true);if(view!=="chat")go("chat");const el=botBubble("O navegador bloqueou a nova aba. Toque em Abrir.",[],false);el.querySelector(".b").appendChild(linkCard(v,false));scroll();}
+  return opened;}
+async function linkFast(v,t,byVoice){const opened=openLinkSvc(v);const tip=!opened&&!S.popTip;if(tip){S.popTip=true;saveState();}
+  const msg=opened?`Abri **${v.name}** em outra aba.`:`**${v.name}** está pronto: toque em Abrir.`+(tip?" Para eu abrir sozinha quando você pedir por voz, permita pop-ups deste site no ícone ao lado do endereço.":"");
+  const el=botBubble(msg,[{t:(opened?"Abriu o link: ":"Separou o link: ")+v.name}],true);el.querySelector(".b").appendChild(linkCard(v,opened));scroll();
+  t.msgs.push({role:"assistant",content:msg+(v.note?"\n"+v.note:""),trace:[{t:"Abriu o link: "+v.name}],log:["Abriu o link: "+v.name]});t.updated=Date.now();saveThread(t);renderThreads();
+  if(byVoice&&S.speak)await speak(opened?("Abrindo "+v.name+"."+(v.note?" Os dados de acesso estão na tela.":"")):(v.name+" está na tela. Toque em abrir."));afterAnswer(byVoice);}
+function initSvc(){seedLinks();renderSvcList();$("svcAdd").addEventListener("click",()=>svcDialog());
   $("svcList").addEventListener("click",e=>{const it=e.target.closest(".it");if(!it)return;const v=S.services.find(x=>x.id===it.dataset.id);if(!v)return;
-    if(e.target.classList.contains("ed"))svcDialog(v);else{app.classList.remove("sideopen");runService(v);}});}
+    if(e.target.closest(".ed"))svcDialog(v);else{app.classList.remove("sideopen");if(v.type==="link")openLinkSvc(v,{click:true});else runService(v);}});}
 
 /* ---------- baixar a conversa ---------- */
 function convText(t){return "# "+t.title+"\n\n"+t.msgs.map(m=>(m.role==="user"?"**Você:** ":"**Atena:** ")+m.content).join("\n\n");}
@@ -1696,14 +1746,21 @@ async function checkRef(ref){const s=String(ref).trim();const dm=s.match(/10\.\d
     if(!best)return{referencia:s.slice(0,220),situacao:"nao_encontrada"};const t=(best.title||[""])[0];const sim=titleSim(s,t);
     return{referencia:s.slice(0,220),situacao:sim>=.6?"confirmada":sim>=.35?"duvidosa":"nao_encontrada",titulo_no_registro:t,abnt_correta:sim>=.35?crABNT(best):"",doi:best.DOI||""};}
   catch(e){return{referencia:s.slice(0,220),situacao:"sem_conexao",erro:String(e&&e.message||e)};}}
-async function checkRefs(list){const q=list.slice(0,40),out=[];let i=0;const w=async()=>{while(i<q.length){const k=i++;out[k]=await checkRef(q[k]);}};await Promise.all([w(),w(),w(),w()]);return out;}
+async function checkRefs(list){const q=list.slice(0,40),out=[];let i=0;const sl=ms=>new Promise(z=>setTimeout(z,ms));
+  const one=async r=>{let x;for(let a=0;a<4;a++){x=await checkRef(r);if(x.situacao!=="sem_conexao")return x;await sl([1500,4000,9000][a]||0);}return x;};
+  const w=async()=>{while(i<q.length){const k=i++;out[k]=await one(q[k]);await sl(250);}};await Promise.all([w(),w()]);
+  const miss=out.map((r,k)=>r.situacao==="sem_conexao"&&{k,doi:(String(q[k]).match(/10\.\d{4,9}\/[^\s"<>]+/)||[""])[0].replace(/[.,;)\]]+$/,"")}).filter(x=>x&&x.doi);
+  if(miss.length){try{const oa=await oaByDois(miss.map(x=>x.doi));miss.forEach(({k,doi})=>{const w=oa[doi.toLowerCase()];if(!w)return;const sim=titleSim(q[k],w.titulo);
+      out[k]={referencia:String(q[k]).slice(0,220),situacao:sim>=.5?"confirmada":"doi_de_outro_trabalho",titulo_no_registro:w.titulo,abnt_correta:"",doi,fonte:"OpenAlex"};});}catch(e){}}
+  return out;}
+window.__atenaCheckRefs=checkRefs;
 function extractRefs(md){const L=String(md).replace(/\r/g,"").split("\n");let on=false;const out=[];let cur="";
   for(const l of L){if(/^#{1,3}\s/.test(l)){if(on&&cur.trim())out.push(cur.trim());cur="";on=/refer[eê]ncias|bibliografia|references/i.test(l);continue;}if(!on)continue;
     if(!l.trim()){if(cur.trim())out.push(cur.trim());cur="";}else if(/^\s*([-*•]|\d+[.)])\s+/.test(l)){if(cur.trim())out.push(cur.trim());cur=l.replace(/^\s*([-*•]|\d+[.)])\s+/,"");}else cur+=(cur?" ":"")+l.trim();}
   if(on&&cur.trim())out.push(cur.trim());return out.map(x=>x.replace(/\*\*/g,"")).filter(x=>x.length>25);}
 const VLAB={confirmada:"✓ confirmada",duvidosa:"? duvidosa",nao_encontrada:"✗ não encontrada",doi_de_outro_trabalho:"✗ DOI de outro trabalho",sem_conexao:"… sem conexão"};
 function verifyCard(name,res){const d=document.createElement("div");d.className="mcard";const ok=res.filter(r=>r.situacao==="confirmada").length;
-  d.innerHTML=`<div class="mh">Conferência das referências · ${esc(name)}</div><div class="ms">${ok} de ${res.length} confirmadas no Crossref (registro oficial de DOIs).</div>`+
+  d.innerHTML=`<div class="mh">Conferência das referências · ${esc(name)}</div><div class="ms">${ok} de ${res.length} confirmadas no Crossref ou no OpenAlex (registros oficiais de DOIs).</div>`+
    res.map(r=>`<div style="font-size:13px;border-top:1px solid var(--line);padding-top:6px"><b style="color:${r.situacao==="confirmada"?"#79c39a":r.situacao==="sem_conexao"?"var(--mut)":"var(--rose)"}">${VLAB[r.situacao]||r.situacao}</b> · ${esc(r.referencia.slice(0,160))}${r.situacao!=="confirmada"&&r.abnt_correta?`<br><span class="mut">Registro: ${esc(r.abnt_correta.replace(/\*\*/g,""))}</span>`:""}</div>`).join("");
   attachCard(d);}
 const verifyTries={};
@@ -1826,7 +1883,7 @@ $("setBtn").addEventListener("click",()=>{const VO=[["airy","Voz 1 · Airy"],["g
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sCt" ${S.continuous!==false?"checked":""} style="width:18px;height:18px">Conversa contínua: depois de responder por voz, Atena volta a ouvir sozinha</label>
   <label>Tom da voz<select class="field" id="sP">${[[.9,"Mais grave e aveludado"],[1,"Natural"],[1.05,"Suave (padrão)"],[1.15,"Mais leve e doce"]].map(([v,l])=>`<option value="${v}" ${(S.pitch||1.05)===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>Ritmo da fala<select class="field" id="sR">${[[.88,"Lento e suave"],[.95,"Calmo"],[1,"Normal"],[1.12,"Rápido"]].map(([v,l])=>`<option value="${v}" ${S.rate===v?"selected":""}>${l}</option>`).join("")}</select></label>
-  ${window.ATENA_STANDALONE?`<label>Qualidade dos trabalhos<select class="field" id="sQ"><option value="auto" ${(S.quality||"auto")==="auto"?"selected":""}>Automática: a Atena escolhe Haiku, Sonnet ou Opus e o nível de raciocínio conforme a tarefa (recomendado)</option><option value="max" ${S.quality==="max"?"selected":""}>Máxima sempre: Opus 5.5 em tudo (gasta mais)</option><option value="eco" ${S.quality==="eco"?"selected":""}>Econômica: sempre o modelo escolhido em Chave e modelo</option></select></label>`:""}
+  ${window.ATENA_STANDALONE?`<label>Qualidade dos trabalhos<select class="field" id="sQ"><option value="auto" ${(S.quality||"auto")==="auto"?"selected":""}>Automática: Haiku para o simples, Sonnet para o resto; Opus só quando você pedir “capriche” ou “máxima qualidade” (recomendado)</option><option value="max" ${S.quality==="max"?"selected":""}>Máxima sempre: Opus 5.5 em tudo (gasta mais)</option><option value="eco" ${S.quality==="eco"?"selected":""}>Econômica: sempre o modelo escolhido em Chave e modelo</option></select></label>`:""}
   ${window.ATENA_STANDALONE?`<details style="color:var(--ink)"><summary style="cursor:pointer;color:var(--gold)">Scopus (Elsevier): chave da API e token institucional</summary><div style="display:grid;gap:8px;margin-top:8px"><span class="mut" style="font-size:13px">Crie a chave grátis em dev.elsevier.com (com o e-mail da UFAM). O token institucional é pedido à biblioteca da UFAM; sem ele, fora da rede da UFAM, os resultados vêm incompletos.</span><input class="field" id="sScK" placeholder="Chave da API (APIKey)" value="${esc(scopusCfg().key||"")}"><input class="field" id="sScI" placeholder="Token institucional (InstToken), se tiver" value="${esc(scopusCfg().inst||"")}"></div></details>`:""}
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sHoot" ${S.hoot!==false?"checked":""} style="width:18px;height:18px">A coruja pia quando a Atena conclui uma tarefa</label>
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="sHF" ${HF.on||S.handsFree?"checked":""} style="width:18px;height:18px">Escuta sempre ligada: a Atena ouve o tempo todo e responde quando você diz “Atena…”</label>
@@ -1901,7 +1958,7 @@ function addActs(el,text){const a=document.createElement("div");a.className="act
   el.querySelector(".b").appendChild(a);}
 function renderChat(){renderProjChip();$("logi").innerHTML="";const t=cur&&T[cur];$("vTitle").textContent=t?t.title:"Nova conversa";
   if(!t||!t.msgs.length){botBubble(`Olá${S.user?", "+S.user:""}. Em que posso ajudar?`);}
-  if(t)t.msgs.forEach(m=>{if(m.role==="user")userBubble(m.content);else{const b=botBubble(m.content,m.trace,true);if(m.voice){b.classList.add("voiceonly");voiceTag(b,true);}}});renderThreads();}
+  if(t)t.msgs.forEach(m=>{if(m.role==="user")userBubble(m.content);else{const b=botBubble(m.content,m.trace,true);if(m.voice){b.classList.add("voiceonly");voiceTag(b,true);}if(m.cost)costLine(b,m.cost);}});renderThreads();}
 
 /* ---------- Claude ---------- */
 function context(q){const docTxt=docs.filter(d=>d.text||d.nativeNow).map(d=>d.nativeNow?`### Documento anexado: ${d.name} (o PDF completo, com figuras e tabelas, vai junto desta mensagem)`:`### Documento anexado: ${d.name}\n${d.text}`).join("\n\n")+(docs.some(d=>d.uploadNow)?"\nOs arquivos originais anexados também estão no seu ambiente de código Python (use code_execution para analisá-los com precisão).":"");
@@ -1998,14 +2055,15 @@ async function send(text,byVoice){text=text.trim();if(!text&&imgs.length)text="A
   const pics=canImg?imgs.splice(0).map(i=>{URL.revokeObjectURL(i.url);return i.blob;}):[];renderDocs();
   const shown=pics.length?text+`\n[${pics.length} imagem(ns) enviada(s)]`:text;
   t.msgs.push({role:"user",content:shown});userBubble(shown);$("inp").value="";grow();
+  if(!pics.length){const lk=linkMatch(text);if(lk){await linkFast(lk,t,byVoice);return;}}
   if(t.msgs.length===1&&t.title==="Nova conversa")t.title=text.slice(0,50);t.updated=Date.now();renderThreads();$("vTitle").textContent=t.title;
   setBusy(true);setState("thinking");const el=botBubble(null);curEl=el;setTimeout(()=>{if(busy&&curEl===el)owlStart(el);},1200);const vOnly=byVoice&&S.speak&&S.depth!=="deep";if(vOnly){el.classList.add("voiceonly");voiceTag(el);}const body=el.querySelector(".body");const tr=[];
   const trace=(s,f)=>{tr.push({t:s,f:!!f});addTrace(el,s,f);scroll();};window.__trace=trace;abort=new AbortController();
   const natives=window.ATENA_STANDALONE?docs.filter(d=>d.file&&!d.sent&&/\.(pdf|xlsx|xlsm|xls|ods|csv|tsv|docx|pptx|json)$/i.test(d.name)&&(!d.state||(/\.pdf$/i.test(d.name)&&d.state!=="lendo…"))):[];natives.forEach(d=>{if(/\.pdf$/i.test(d.name))d.nativeNow=true;else if(/\.(xlsx|xlsm|xls|ods|csv|tsv|docx|pptx|json)$/i.test(d.name))d.uploadNow=true;});
-  const lv=await chooseLevel(text,t);t._lv=lv;if(window.ATENA_STANDALONE)trace("Nível escolhido: "+LVL[lv]);
-  const opts={cache:false,signal:abort.signal,tools:await tools(trace),modelTier:"complex",depth:S.depth,threadId:t.id,level:lv,eco:S.quality==="eco",onText:({text})=>{body.innerHTML=md(text);scroll();}};if(pics.length)opts.images=pics;if(natives.length)opts.files=natives.map(d=>d.file);
+  const U0=window.ATENA_USAGE?window.ATENA_USAGE.get().usd||0:null;const lv=await chooseLevel(text,t);t._lv=lv;const top=wantTop(text,lv);if(window.ATENA_STANDALONE)trace("Nível escolhido: "+lvLabel(lv,top));
+  const opts={cache:false,signal:abort.signal,tools:await tools(trace),modelTier:"complex",depth:S.depth,threadId:t.id,level:lv,top,eco:S.quality==="eco",onText:({text})=>{body.innerHTML=md(text);scroll();}};if(pics.length)opts.images=pics;if(natives.length)opts.files=natives.map(d=>d.file);
   try{const r=await sample(buildMessages(t,byVoice),opts);
-    natives.forEach(d=>{d.sent=true;d.nativeNow=false;d.uploadNow=false;});const ans=(r.text||"").trim()||"(sem resposta)";body.innerHTML=md(ans);addActs(el,ans);t.msgs.push({role:"assistant",content:ans,trace:tr,voice:vOnly,log:tr.filter(x=>!x.f&&/^(Gerou|Criou|Preparou|Agendou|Salvou|Registrou|Atualizou|Mostrou|Separou|Ligou|Leu|Pesquisou|Buscou)/.test(x.t)).map(x=>x.t).slice(0,20)});t.updated=Date.now();saveThread(t);renderThreads();
+    natives.forEach(d=>{d.sent=true;d.nativeNow=false;d.uploadNow=false;});const ans=(r.text||"").trim()||"(sem resposta)";body.innerHTML=md(ans);addActs(el,ans);const cost=U0==null?null:{usd:Math.max(0,(window.ATENA_USAGE.get().usd||0)-U0),model:S.quality==="eco"?"":(lv==="simples"?"Haiku 5.5":top?"Opus 5.5":"Sonnet 5.5")};if(cost)costLine(el,cost);t.msgs.push({role:"assistant",content:ans,trace:tr,voice:vOnly,cost,log:tr.filter(x=>!x.f&&/^(Gerou|Criou|Preparou|Agendou|Salvou|Registrou|Atualizou|Mostrou|Separou|Ligou|Leu|Pesquisou|Buscou)/.test(x.t)).map(x=>x.t).slice(0,20)});t.updated=Date.now();saveThread(t);renderThreads();
     setBusy(false);setTimeout(()=>summarize(t),1500);const wasPerched=!!OWLP.fl;await owlEnd();if(S.hoot!==false&&(lv==="complexo"||lv==="pesquisa"||tr.some(x=>!x.f&&/^(Gerou|Criou|Preparou|Agendou|Salvou|Registrou|Atualizou|Mostrou|Separou)/.test(x.t))))await hoot();if(S.speak&&byVoice)await speak(ans.split(/\n+\*\*(Fontes|Arquivos gerados)/)[0].slice(0,1400));afterAnswer(byVoice);
   }catch(e){owlEnd();setTimeout(()=>afterAnswer(false),300);docs.forEach(d=>{d.nativeNow=false;d.uploadNow=false;});const c=e&&e.code,part=e&&e.text;el.classList.add("err");
     body.textContent=c==="no_key"?"Conecte a Atena: clique em Chave e modelo, no menu, e cole sua chave de API.":c==="bad_key"?"Chave de API inválida ou revogada. Abra Chave e modelo e cole a chave de novo.":c==="no_credit"?"Sem crédito de API disponível agora. Confira no Claude Console se o crédito do Max foi vinculado à organização da chave.":c==="network"?"Não consegui conectar à API do Claude ("+(e.message||"rede")+"). Verifique a internet, ou se um antivírus ou firewall bloqueia api.anthropic.com.":(c==="api_error"||c==="unknown")?"Erro: "+(e.message||"tente de novo"):c==="not_granted"?"Permissão para conversar com o Claude não concedida.":c==="rate_limited"?"Limite momentâneo atingido. Tente novamente em instantes.":part?part+"\n\n(resposta interrompida)":"Resposta interrompida ou indisponível. Tente de novo.";
@@ -2117,7 +2175,7 @@ addEventListener("resize",placeAthena);
         if(typeof v.rate==="number")S.rate=v.rate;if(v.cfg===3&&typeof v.speak==="boolean")S.speak=v.speak;if(v.cfg===3&&typeof v.engine==="string")S.engine=v.engine;if(typeof v.bvoice==="string")S.bvoice=v.bvoice;if(typeof v.credits==="string")S.credits=v.credits;if(typeof v.pitch==="number")S.pitch=v.pitch;if(typeof v.continuous==="boolean")S.continuous=v.continuous;renderCredits();if(v.cfg>=2&&typeof v.speakAll==="boolean")S.speakAll=v.speakAll;if(typeof v.speakFull==="boolean")S.speakFull=v.speakFull;
         ["tasks","deadlines","notes","memory"].forEach(k=>{if(Array.isArray(v[k]))S[k]=v[k].filter(x=>x&&typeof x.text==="string");});
         if(Array.isArray(v.projects))S.projects=v.projects.filter(p=>p&&typeof p.name==="string").map(p=>Object.assign({desc:"",notes:"",due:"",items:[],area:"Pesquisa",status:"Em andamento"},p,{items:Array.isArray(p.items)?p.items:[]}));
-        if(Array.isArray(v.events))S.events=v.events.filter(e=>e&&typeof e.title==="string"&&typeof e.date==="string");if(Array.isArray(v.outbox))S.outbox=v.outbox.filter(o=>o&&typeof o.body==="string");if(/^(auto|normal|think|deep)$/.test(v.depthMode||""))S.depth=v.depthMode;else if(DEPTH_HINT[v.depth])S.depth=v.depth;if(v.routine&&typeof v.routine==="object")S.routine=v.routine;if(typeof v.handsFree==="boolean")S.handsFree=v.handsFree;if(v.voiceTip)S.voiceTip=true;if(/^(auto|max|eco)$/.test(v.quality||""))S.quality=v.quality;if(v.hoot===false)S.hoot=false;if(Array.isArray(v.services))S.services=v.services.filter(x=>x&&typeof x.name==="string"&&typeof x.instr==="string");}
+        if(Array.isArray(v.events))S.events=v.events.filter(e=>e&&typeof e.title==="string"&&typeof e.date==="string");if(Array.isArray(v.outbox))S.outbox=v.outbox.filter(o=>o&&typeof o.body==="string");if(/^(auto|normal|think|deep)$/.test(v.depthMode||""))S.depth=v.depthMode;else if(DEPTH_HINT[v.depth])S.depth=v.depth;if(v.routine&&typeof v.routine==="object")S.routine=v.routine;if(typeof v.handsFree==="boolean")S.handsFree=v.handsFree;if(v.voiceTip)S.voiceTip=true;if(/^(auto|max|eco)$/.test(v.quality||""))S.quality=v.quality;if(v.hoot===false)S.hoot=false;if(Array.isArray(v.services))S.services=v.services.filter(x=>x&&typeof x.name==="string"&&typeof x.instr==="string"&&(x.type!=="link"||/^https?:\/\//.test(x.url||"")));if(Array.isArray(v.svcGone))S.svcGone=v.svcGone.filter(x=>typeof x==="string");if(v.popTip)S.popTip=true;}
       else if(doc.id.startsWith("fl-")&&typeof v.id==="string"&&/^(docx|xlsx|pptx)$/.test(v.kind)){FL[v.id]=v;}
       else if(doc.id.startsWith("pf-")&&Array.isArray(v.files)&&typeof v.id==="string"){PF[v.id]=v.files.filter(f=>f&&typeof f.text==="string");}
       else if(doc.id.startsWith("pg-")&&typeof v.html==="string"&&typeof v.id==="string"){PG[v.id]={id:v.id,title:String(v.title||"Página"),html:v.html,created:+v.created||0,updated:+v.updated||0};}
